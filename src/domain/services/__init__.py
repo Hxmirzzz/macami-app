@@ -1,0 +1,1 @@
+from .lyrics_sync_service import LyricsSyncService
