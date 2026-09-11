@@ -144,7 +144,7 @@ class CLIPlayerPresenter(PlayerPresenter):
         lines.append("")
 
         sync_status = "SINCRONIZADAS" if lyrics.is_synced else "ESTIMADAS"
-        info = f"Tema: {t.current.name.upper()} | Efectos: {'ON' if visualizer_enabled else 'OFF'} | Letras: {sync_status}"
+        info = f"Tema: {t.name.upper()} | Efectos: {'ON' if visualizer_enabled else 'OFF'} | Letras: {sync_status}"
         lines.append(f"{t.muted}{info.center(70)}{r}")
 
         return "\n".join(lines) + r
