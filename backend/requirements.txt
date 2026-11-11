@@ -1,0 +1,24 @@
+# Core dependencies
+requests>=2.31.0
+
+# Audio playback (solo CLI; el servidor HTTP no lo necesita)
+pygame>=2.5.0
+
+# HTTP API
+fastapi>=0.110.0
+uvicorn>=0.29.0
+
+# Almacenamiento privado
+pillow>=10.0.0
+python-dotenv>=1.0.0
+
+# Development / Testing
+pytest>=7.4.0
+pytest-cov>=4.1.0
+httpx>=0.27.0
+black>=23.0.0
+flake8>=6.0.0
+mypy>=1.5.0
+
+# Optional: type stubs
+types-requests>=2.31.0
