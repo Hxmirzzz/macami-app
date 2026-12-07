@@ -97,7 +97,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setSong(next);
     setTime(startAt);
     a.src = `/api/songs/${next.id}/audio`;
-    a.currentTime = startAt;
+    // El salto solo es fiable cuando el navegador ya conoce la duración.
+    a.onloadedmetadata = () => {
+      if (startAt > 0) a.currentTime = startAt;
+    };
     a.play().catch(() => setError("No se pudo reproducir. Pulsa play o prueba otra canción."));
 
     const saved = Number(localStorage.getItem(`offset:${next.id}`) ?? 30);

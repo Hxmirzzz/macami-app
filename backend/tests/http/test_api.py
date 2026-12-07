@@ -328,3 +328,31 @@ def test_general_rate_limit(tmp_path):
     c = make_client(tmp_path)
     codes = [c.get("/api/songs/1").status_code for _ in range(310)]
     assert codes[0] == 200 and codes[-1] == 429
+
+
+def test_clip_length_is_saved_and_validated(tmp_path):
+    c = make_client(tmp_path)
+    base = {"kind": "dedication", "title": "Fragmento", "song_id": "1"}
+    ok = c.post("/api/notes", headers=AUTH, json={**base, "clip_seconds": 15, "song_start_seconds": 5})
+    assert ok.status_code == 201
+    assert c.get(f"/api/notes/{ok.json()['id']}", headers=AUTH).json()["clip_seconds"] == 15
+    assert c.post("/api/notes", headers=AUTH, json={**base, "clip_seconds": 17}).status_code == 422
+    assert c.post("/api/notes", headers=AUTH, json={**base, "clip_seconds": 60}).status_code == 422
+
+
+@pytest.mark.parametrize("header,status,body,content_range", [
+    ("bytes=0-1", 206, b"ID", "bytes 0-1/8"),
+    ("bytes=3-", 206, b"audio", "bytes 3-7/8"),
+    ("bytes=-3", 206, b"dio", "bytes 5-7/8"),
+    ("bytes=3-999", 206, b"audio", "bytes 3-7/8"),
+    ("bytes=20-", 416, b"", "bytes */8"),
+    ("basura", 200, b"ID3audio", None),
+])
+def test_audio_supports_ranges(tmp_path, header, status, body, content_range):
+    uc = ManageNotesUseCase(SqliteNoteRepository(tmp_path / "t.db"),
+                            LocalMediaStorage(tmp_path / "up"))
+    c = TestClient(create_app(FakeSongs(), FakeLyrics(), uc, CONFIG,
+                              fetch_audio=lambda url: b"ID3audio", state=MemoryState()))
+    r = c.get("/api/songs/1/audio", headers={"Range": header})
+    assert (r.status_code, r.content) == (status, body)
+    assert r.headers.get("content-range") == content_range

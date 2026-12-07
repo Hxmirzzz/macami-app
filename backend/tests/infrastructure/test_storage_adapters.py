@@ -131,3 +131,16 @@ def test_supabase_errors_are_explained(status, code, expected):
         response.status_code = status
         response._content = ('{"code": "%s"}' % code).encode()
     assert expected in explain_error(requests.HTTPError(response=response))
+
+
+def test_sqlite_upgrades_an_old_database(tmp_path):
+    import sqlite3
+    old = sqlite3.connect(tmp_path / "old.db")
+    old.execute("CREATE TABLE notes (id TEXT PRIMARY KEY, kind TEXT, title TEXT, body TEXT, "
+                "author TEXT, song_id TEXT, song_start_seconds INTEGER, highlighted_line TEXT, "
+                "unlock_at TEXT, attachment_ids TEXT, created_at TEXT)")
+    old.commit()
+    old.close()
+    repo = SqliteNoteRepository(tmp_path / "old.db")
+    repo.add(Note(id="a", kind=NoteKind.DEDICATION, title="t", body="", clip_seconds=20))
+    assert repo.get("a").clip_seconds == 20

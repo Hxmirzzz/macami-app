@@ -12,6 +12,8 @@ Seguridad:
 - Respuestas privadas con Cache-Control: no-store.
 """
 import logging
+import re
+import time
 from dataclasses import asdict
 from datetime import date, datetime
 from pathlib import Path
@@ -67,6 +69,32 @@ def download_preview(url: str) -> bytes:
     return r.content
 
 
+AUDIO_CACHE_SECONDS = 600
+AUDIO_CACHE_ITEMS = 20
+
+
+def audio_response(data: bytes, range_header: str) -> Response:
+    """
+    Responde con soporte de rangos (206). Sin esto el navegador no puede saltar
+    dentro del audio y Safari en iPhone puede negarse a reproducirlo.
+    """
+    total = len(data)
+    headers = {"Accept-Ranges": "bytes"}
+    match = re.fullmatch(r"bytes=(\d*)-(\d*)", range_header.strip())
+    if not match or match.group(1) == match.group(2) == "":
+        return Response(content=data, media_type="audio/mpeg", headers=headers)
+    first, last = match.groups()
+    if first:
+        start, end = int(first), min(int(last) if last else total - 1, total - 1)
+    else:  # "bytes=-500": los últimos 500
+        start, end = max(total - int(last), 0), total - 1
+    if start >= total or start > end:
+        return Response(status_code=416, headers={"Content-Range": f"bytes */{total}"})
+    headers["Content-Range"] = f"bytes {start}-{end}/{total}"
+    return Response(content=data[start:end + 1], status_code=206,
+                    media_type="audio/mpeg", headers=headers)
+
+
 class LoginIn(BaseModel):
     username: str = Field(min_length=1, max_length=60)
     password: str = Field(min_length=1, max_length=200)
@@ -94,6 +122,7 @@ class NoteIn(BaseModel):
     highlighted_line: Optional[str] = Field(default=None, max_length=300)
     unlock_at: Optional[datetime] = None
     event_date: Optional[date] = None
+    clip_seconds: Optional[int] = Field(default=None, ge=15, le=30)
     attachment_ids: List[str] = Field(default_factory=list, max_length=10)
 
 
@@ -108,6 +137,7 @@ def _note_json(view: NoteView) -> dict:
         "attachment_ids": list(n.attachment_ids),
         "event_date": n.event_date.isoformat() if n.event_date else None,
         "created_at": n.created_at.isoformat(),
+        "clip_seconds": n.clip_seconds,
         "locked": view.locked,
     }
 
@@ -285,17 +315,26 @@ def create_app(
             raise HTTPException(404, "Canción no encontrada")
         return asdict(song)
 
+    audio_cache: dict = {}
+
     @app.get("/api/songs/{song_id}/audio")
-    def get_audio(song_id: str):
+    def get_audio(song_id: str, request: Request):
         """Proxy del preview: la URL de Deezer caduca y se pide fresca cada vez."""
-        song = songs.get_by_id(song_id)
-        if not song or not song.preview_url:
-            raise HTTPException(404, "Preview no disponible")
-        try:
-            data = fetch_audio(song.preview_url)
-        except (requests.RequestException, ValueError):
-            raise HTTPException(502, "No se pudo obtener el audio")
-        return Response(content=data, media_type="audio/mpeg")
+        cached = audio_cache.get(song_id)
+        if cached and time.monotonic() - cached[0] < AUDIO_CACHE_SECONDS:
+            data = cached[1]
+        else:
+            song = songs.get_by_id(song_id)
+            if not song or not song.preview_url:
+                raise HTTPException(404, "Preview no disponible")
+            try:
+                data = fetch_audio(song.preview_url)
+            except (requests.RequestException, ValueError):
+                raise HTTPException(502, "No se pudo obtener el audio")
+            while len(audio_cache) >= AUDIO_CACHE_ITEMS:
+                audio_cache.pop(next(iter(audio_cache)), None)
+            audio_cache[song_id] = (time.monotonic(), data)
+        return audio_response(data, request.headers.get("Range", ""))
 
     @app.get("/api/songs/{song_id}/lyrics")
     def get_lyrics(song_id: str, estimate: bool = False,

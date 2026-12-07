@@ -22,6 +22,7 @@ export type Note = {
   highlighted_line: string | null;
   unlock_at: string | null;
   event_date: string | null;
+  clip_seconds: number | null;
   attachment_ids: string[];
   created_at: string;
   locked: boolean;

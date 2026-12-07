@@ -10,13 +10,15 @@ function Envelope({ note, onClose }: { note: Note; onClose: () => void }) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const song = useSong(note.song_id);
-  const { play, stop, playing, toggle } = usePlayer();
+  const { play, stop, playing } = usePlayer();
 
   useEffect(() => stop, [stop]);
 
+  const replay = () => song && play(song, note.song_start_seconds ?? 0, note.clip_seconds ?? undefined);
+
   const openIt = () => {
     setOpen(true);
-    if (song) play(song, note.song_start_seconds ?? 0);
+    if (song) replay();
   };
 
   return (
@@ -66,7 +68,7 @@ function Envelope({ note, onClose }: { note: Note; onClose: () => void }) {
                 <strong className="clip" style={{ display: "block" }}>{song.title}</strong>
                 <small className="clip">{song.artist}</small>
               </span>
-              <button className="icon-btn" onClick={toggle} aria-label={playing ? "Pausar" : "Reproducir"}>
+              <button className="icon-btn" onClick={playing ? stop : replay} aria-label={playing ? "Pausar" : "Reproducir"}>
                 {playing ? <Pause size={18} /> : <Play size={18} />}
               </button>
             </div>

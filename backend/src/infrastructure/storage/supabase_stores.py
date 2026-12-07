@@ -43,6 +43,8 @@ def explain_error(exc: requests.RequestException) -> str:
     if code == "42501" or status == 403:
         return ("Supabase negó el permiso. Usa la secret key (no la publishable) "
                 "y ejecuta schema.sql completo.")
+    if code in ("PGRST204", "42703"):
+        return "Falta actualizar la base de datos: ejecuta schema.sql en Supabase."
     if code in ("PGRST205", "42P01") or status == 404:
         return ("Supabase no encuentra la tabla. Ejecuta schema.sql en este mismo "
                 "proyecto y revisa SUPABASE_URL.")
@@ -105,7 +107,9 @@ class SupabaseNoteRepository(_SupabaseBase, NoteRepository):
 
     @staticmethod
     def _to_row(n: Note) -> dict:
+        clip = {"clip_seconds": n.clip_seconds} if n.clip_seconds else {}
         return {
+            **clip,
             "id": n.id, "kind": n.kind.value, "title": n.title, "body": n.body,
             "author": n.author, "song_id": n.song_id,
             "song_start_seconds": n.song_start_seconds,
@@ -130,6 +134,7 @@ class SupabaseNoteRepository(_SupabaseBase, NoteRepository):
             attachment_ids=tuple(row.get("attachment_ids") or ()),
             created_at=dt(row["created_at"]),
             event_date=date.fromisoformat(row["event_date"]) if row.get("event_date") else None,
+            clip_seconds=row.get("clip_seconds"),
         )
 
 

@@ -3,6 +3,7 @@ import { AnimatePresence, motion, useDragControls } from "motion/react";
 import { createContext, useCallback, useContext, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { api, type Kind, type LyricsData, type NewNote, type Note, type Song } from "./api";
+import { usePlayer } from "./player";
 
 export type Tab = "home" | "music" | "cards" | "story" | "games";
 
@@ -266,6 +267,45 @@ export function SongList({ songs, onPick, activeId }: { songs: Song[]; onPick: (
   );
 }
 
+const PREVIEW = 30;
+const CLIPS = [15, 20, 30];
+const clock = (s: number) => `0:${String(s).padStart(2, "0")}`;
+
+/** Elige cuánto dura y desde dónde suena, dentro del fragmento de 30 s. */
+function ClipPicker({ song, start, length, onChange }: { song: Song; start: number; length: number; onChange: (start: number, length: number) => void }) {
+  const { play, stop, playing, song: current } = usePlayer();
+  const sounding = playing && current?.id === song.id;
+  useEffect(() => stop, [stop]);
+
+  return (
+    <div className="stack">
+      <p className="label">Duración del fragmento</p>
+      <div className="clip-options" role="group" aria-label="Duración del fragmento">
+        {CLIPS.map((c) => (
+          <button type="button" key={c} className={c === length ? "on" : ""} aria-pressed={c === length} onClick={() => onChange(Math.min(start, PREVIEW - c), c)}>
+            {c} s
+          </button>
+        ))}
+      </div>
+      {length < PREVIEW && (
+        <label>
+          Desliza para elegir el rango
+          <input type="range" min={0} max={PREVIEW - length} value={start} onChange={(e) => onChange(Number(e.target.value), length)} />
+        </label>
+      )}
+      <div className="clip-track" aria-hidden="true">
+        <i style={{ left: `${(start / PREVIEW) * 100}%`, width: `${(length / PREVIEW) * 100}%` }} />
+      </div>
+      <p className="muted">
+        Sonará de {clock(start)} a {clock(start + length)}
+      </p>
+      <button type="button" className="btn outline block" onClick={() => (sounding ? stop() : play(song, start, length))}>
+        {sounding ? "Detener" : "Escuchar fragmento"}
+      </button>
+    </div>
+  );
+}
+
 export function NoteComposer({ kind, note, onSaved }: { kind: Kind; note?: Note; onSaved: () => void }) {
   const initialDate =
     kind === "moment" ? (note?.event_date ?? "") : note?.unlock_at ? new Date(note.unlock_at).toLocaleDateString("en-CA") : "";
@@ -277,7 +317,8 @@ export function NoteComposer({ kind, note, onSaved }: { kind: Kind; note?: Note;
   const [picked, setPicked] = useState<Song | null>(null);
   const loaded = useSong(picked ? null : songId);
   const song = picked ?? loaded;
-  const [start, setStart] = useState(note?.song_start_seconds ?? 0);
+  const [length, setLength] = useState(note?.clip_seconds ?? PREVIEW);
+  const [start, setStart] = useState(Math.min(note?.song_start_seconds ?? 0, PREVIEW - (note?.clip_seconds ?? PREVIEW)));
   const [lyrics, setLyrics] = useState<LyricsData | null>(null);
   const [line, setLine] = useState(note?.highlighted_line ?? "");
   const [photos, setPhotos] = useState(note?.attachment_ids ?? []);
@@ -299,6 +340,7 @@ export function NoteComposer({ kind, note, onSaved }: { kind: Kind; note?: Note;
     setSongId(next?.id ?? null);
     setLine("");
     setStart(0);
+    setLength(PREVIEW);
   };
 
   const submit = async (e: FormEvent) => {
@@ -315,6 +357,7 @@ export function NoteComposer({ kind, note, onSaved }: { kind: Kind; note?: Note;
         author,
         song_id: songId,
         song_start_seconds: songId ? start : null,
+        clip_seconds: songId ? length : null,
         highlighted_line: line || null,
         attachment_ids: attachments,
         unlock_at:
@@ -387,10 +430,15 @@ export function NoteComposer({ kind, note, onSaved }: { kind: Kind; note?: Note;
                 Cambiar
               </button>
             </div>
-            <label>
-              Empieza en el segundo {start}
-              <input type="range" min={0} max={25} value={start} onChange={(e) => setStart(Number(e.target.value))} />
-            </label>
+            <ClipPicker
+              song={song}
+              start={start}
+              length={length}
+              onChange={(s, l) => {
+                setStart(s);
+                setLength(l);
+              }}
+            />
             {lyrics && (
               <>
                 <p className="muted">Toca la línea que quieres dedicar.</p>

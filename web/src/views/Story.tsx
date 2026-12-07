@@ -27,7 +27,7 @@ function Moment({ note, reload }: { note: Note; reload: () => void }) {
       {note.body && <p className="message">{note.body}</p>}
       <div className="row">
         {song && (
-          <button className="btn small grow" onClick={() => play(song, note.song_start_seconds ?? 0)}>
+          <button className="btn small grow" onClick={() => play(song, note.song_start_seconds ?? 0, note.clip_seconds ?? undefined)}>
             <Music size={15} /> <span className="clip">{song.title}</span>
           </button>
         )}

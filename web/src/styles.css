@@ -241,3 +241,11 @@ textarea { resize: vertical; }
   .auth-hero { flex: none; width: 440px; }
   .auth-card { width: 440px; border-radius: 36px; box-shadow: var(--shadow); }
 }
+
+/* ---------- Fragmento de canción ---------- */
+.label { font-size: 13px; font-weight: 650; }
+.clip-options { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.clip-options button { min-height: 46px; border-radius: 16px; border: 1.5px solid var(--line); background: var(--white); font-weight: 700; color: var(--muted); }
+.clip-options button.on { border-color: var(--rose-600); background: var(--rose-100); color: var(--rose-600); }
+.clip-track { position: relative; height: 10px; border-radius: 999px; background: var(--rose-100); overflow: hidden; }
+.clip-track i { position: absolute; top: 0; bottom: 0; border-radius: 999px; background: var(--rose-600); transition: left 0.15s, width 0.2s; }

@@ -24,7 +24,7 @@ function Content({ note }: { note: Note }) {
       <p className="message">{note.body}</p>
       {note.author && <p className="signature">con amor, {note.author}</p>}
       {song && (
-        <button className="btn primary block" onClick={() => play(song, note.song_start_seconds ?? 0)}>
+        <button className="btn primary block" onClick={() => play(song, note.song_start_seconds ?? 0, note.clip_seconds ?? undefined)}>
           <Play size={18} /> Escuchar {song.title}
         </button>
       )}

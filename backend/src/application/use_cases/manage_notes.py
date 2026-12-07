@@ -54,6 +54,7 @@ class ManageNotesUseCase:
         unlock_at: Optional[datetime] = None,
         attachment_ids: Tuple[str, ...] = (),
         event_date: Optional[date] = None,
+        clip_seconds: Optional[int] = None,
     ) -> Note:
         for asset_id in attachment_ids:
             if not _ASSET_ID_RE.match(asset_id):
@@ -62,7 +63,7 @@ class ManageNotesUseCase:
             id=uuid.uuid4().hex, kind=kind, title=title.strip(), body=body,
             author=author, song_id=song_id, song_start_seconds=song_start_seconds,
             highlighted_line=highlighted_line, unlock_at=unlock_at,
-            event_date=event_date,
+            event_date=event_date, clip_seconds=clip_seconds,
             attachment_ids=tuple(attachment_ids), created_at=self._clock(),
         )
         self._notes.add(note)

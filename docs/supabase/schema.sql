@@ -36,3 +36,6 @@ create table if not exists public.app_state (
 );
 alter table public.app_state enable row level security;
 grant select, insert, update, delete on public.app_state to service_role;
+
+-- Duración del fragmento de canción (15, 20 o 30 segundos).
+alter table public.notes add column if not exists clip_seconds integer;
