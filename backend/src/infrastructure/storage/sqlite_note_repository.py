@@ -48,9 +48,15 @@ class SqliteNoteRepository(NoteRepository):
             self._conn.commit()
 
     def add(self, note: Note) -> None:
+        self._write("INSERT", note)
+
+    def update(self, note: Note) -> None:
+        self._write("INSERT OR REPLACE", note)
+
+    def _write(self, verb: str, note: Note) -> None:
         with self._lock:
             self._conn.execute(
-                "INSERT INTO notes VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                f"{verb} INTO notes VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     note.id, note.kind.value, note.title, note.body, note.author,
                     note.song_id, note.song_start_seconds, note.highlighted_line,

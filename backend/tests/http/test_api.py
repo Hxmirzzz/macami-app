@@ -11,12 +11,21 @@ from src.domain.entities.song import LyricLine, Lyrics, Song  # noqa: E402
 from src.domain.repositories.lyric_repository import LyricRepository  # noqa: E402
 from src.domain.repositories.song_repository import SongRepository  # noqa: E402
 from src.infrastructure.config.storage_config import StorageConfig  # noqa: E402
+from src.infrastructure.security.auth import SESSION_SECONDS, AuthService  # noqa: E402
 from src.infrastructure.storage.local_media_storage import LocalMediaStorage  # noqa: E402
 from src.infrastructure.storage.sqlite_note_repository import SqliteNoteRepository  # noqa: E402
 from src.interface_adapters.http.app import create_app, download_preview  # noqa: E402
 
-TOKEN = "token-de-prueba"
-AUTH = {"Authorization": f"Bearer {TOKEN}"}
+ADMIN_PWD = "admin-de-prueba"
+VIEWER_PWD = "viewer-de-prueba"
+CONFIG = StorageConfig(admin_password=ADMIN_PWD, viewer_password=VIEWER_PWD,
+                       session_secret="secreto-de-prueba")
+AUTH: dict = {}
+
+
+def bearer(client, password: str) -> dict:
+    token = client.post("/api/auth/login", json={"password": password}).json()["token"]
+    return {"Authorization": f"Bearer {token}"}
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 20
 SONG = Song(id="1", title="Cancion Demo", artist="Artista Demo", album="Album",
             duration_seconds=180, preview_url="http://example.com/p.mp3")
@@ -42,11 +51,13 @@ class FakeLyrics(LyricRepository):
         return []
 
 
-def make_client(tmp_path, token: str = TOKEN) -> TestClient:
+def make_client(tmp_path, config: StorageConfig = CONFIG) -> TestClient:
     uc = ManageNotesUseCase(SqliteNoteRepository(tmp_path / "t.db"),
                             LocalMediaStorage(tmp_path / "up"))
-    config = StorageConfig(api_token=token)
-    return TestClient(create_app(FakeSongs(), FakeLyrics(), uc, config))
+    client = TestClient(create_app(FakeSongs(), FakeLyrics(), uc, config))
+    if config.admin_password:
+        AUTH.update(bearer(client, ADMIN_PWD))
+    return client
 
 
 def test_public_song_endpoints(tmp_path):
@@ -74,7 +85,7 @@ def test_private_endpoints_require_token(tmp_path):
 
 
 def test_private_api_disabled_without_configured_token(tmp_path):
-    c = make_client(tmp_path, token="")
+    c = make_client(tmp_path, StorageConfig())
     assert c.get("/api/notes", headers=AUTH).status_code == 503
 
 
@@ -90,7 +101,10 @@ def test_note_lifecycle_and_locked_letter(tmp_path):
         "unlock_at": "2999-01-01T00:00:00Z"}).json()
     assert locked["locked"] is True and locked["body"] == "secreto"  # el autor ve lo que escribió
 
-    listed = {n["id"]: n for n in c.get("/api/notes", headers=AUTH).json()}
+    mine = {n["id"]: n for n in c.get("/api/notes", headers=AUTH).json()}
+    assert mine[locked["id"]]["body"] == "secreto"  # quien administra la ve
+    her = bearer(c, VIEWER_PWD)
+    listed = {n["id"]: n for n in c.get("/api/notes", headers=her).json()}
     assert listed[locked["id"]]["locked"] is True
     assert listed[locked["id"]]["body"] == ""
 
@@ -131,8 +145,8 @@ def test_audio_proxy_and_event_date(tmp_path):
     uc = ManageNotesUseCase(SqliteNoteRepository(tmp_path / "t.db"),
                             LocalMediaStorage(tmp_path / "up"))
     c = TestClient(create_app(FakeSongs(), FakeLyrics(), uc,
-                              StorageConfig(api_token=TOKEN),
-                              fetch_audio=lambda url: b"ID3audio"))
+                              CONFIG, fetch_audio=lambda url: b"ID3audio"))
+    AUTH.update(bearer(c, ADMIN_PWD))
     assert c.get("/api/songs/1/audio").content == b"ID3audio"
     assert c.get("/api/songs/2/audio").status_code == 404
     note = c.post("/api/notes", headers=AUTH, json={
@@ -145,3 +159,66 @@ def test_audio_proxy_and_event_date(tmp_path):
 def test_audio_download_rejects_foreign_hosts(url):
     with pytest.raises(ValueError):
         download_preview(url)
+
+
+def test_login_roles_and_wrong_password(tmp_path):
+    c = make_client(tmp_path)
+    assert c.post("/api/auth/login", json={"password": ADMIN_PWD}).json()["role"] == "admin"
+    assert c.post("/api/auth/login", json={"password": VIEWER_PWD}).json()["role"] == "viewer"
+    assert c.post("/api/auth/login", json={"password": "otra-cosa"}).status_code == 401
+
+
+def test_viewer_can_only_read(tmp_path):
+    c = make_client(tmp_path)
+    note = c.post("/api/notes", headers=AUTH, json={"kind": "moment", "title": "Hola"}).json()
+    her = bearer(c, VIEWER_PWD)
+    assert c.get("/api/notes", headers=her).status_code == 200
+    body = {"kind": "moment", "title": "Cambiado"}
+    assert c.post("/api/notes", headers=her, json=body).status_code == 403
+    assert c.put(f"/api/notes/{note['id']}", headers=her, json=body).status_code == 403
+    assert c.delete(f"/api/notes/{note['id']}", headers=her).status_code == 403
+    assert c.post("/api/media", headers=her, content=PNG).status_code == 403
+
+
+def test_admin_edits_and_replaced_photo_is_removed(tmp_path):
+    c = make_client(tmp_path)
+    old = c.post("/api/media", headers=AUTH, content=PNG).json()["id"]
+    new = c.post("/api/media", headers=AUTH, content=PNG).json()["id"]
+    note = c.post("/api/notes", headers=AUTH, json={
+        "kind": "moment", "title": "Antes", "attachment_ids": [old]}).json()
+    edited = c.put(f"/api/notes/{note['id']}", headers=AUTH, json={
+        "kind": "moment", "title": "Después", "attachment_ids": [new]})
+    assert edited.status_code == 200
+    assert edited.json()["title"] == "Después"
+    assert edited.json()["created_at"] == note["created_at"]
+    assert c.get(f"/api/media/{old}", headers=AUTH).status_code == 404
+    assert c.get(f"/api/media/{new}", headers=AUTH).status_code == 200
+    missing = c.put("/api/notes/no-existe", headers=AUTH, json={"kind": "moment", "title": "x"})
+    assert missing.status_code == 404
+
+
+def test_login_is_blocked_after_repeated_failures(tmp_path):
+    c = make_client(tmp_path)
+    for _ in range(5):
+        c.post("/api/auth/login", json={"password": "mala-clave"})
+    assert c.post("/api/auth/login", json={"password": ADMIN_PWD}).status_code == 429
+
+
+def test_forged_expired_and_revoked_tokens_are_rejected():
+    now = [1000.0]
+    auth = AuthService(ADMIN_PWD, VIEWER_PWD, "s", clock=lambda: now[0])
+    token = auth.login(VIEWER_PWD)["token"]
+    assert auth.role_of(token) == "viewer"
+    payload, signature = token.split(".")
+    admin_payload = auth.login(ADMIN_PWD)["token"].split(".")[0]
+    assert auth.role_of(f"{admin_payload}.{signature}") is None
+    assert auth.role_of("basura") is None
+    changed = AuthService(ADMIN_PWD, "otra-clave-larga", "s", clock=lambda: now[0])
+    assert changed.role_of(token) is None
+    now[0] += SESSION_SECONDS + 1
+    assert auth.role_of(token) is None
+
+
+def test_weak_or_equal_passwords_disable_login():
+    assert not AuthService("corta", VIEWER_PWD).enabled
+    assert not AuthService(ADMIN_PWD, ADMIN_PWD).enabled

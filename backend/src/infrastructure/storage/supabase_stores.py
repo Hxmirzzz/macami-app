@@ -39,6 +39,13 @@ class SupabaseNoteRepository(_SupabaseBase, NoteRepository):
         )
         r.raise_for_status()
 
+    def update(self, note: Note) -> None:
+        r = self._session.patch(
+            self._endpoint(), params={"id": f"eq.{note.id}"},
+            json=self._to_row(note), timeout=_TIMEOUT,
+        )
+        r.raise_for_status()
+
     def get(self, note_id: str) -> Optional[Note]:
         r = self._session.get(
             self._endpoint(), params={"id": f"eq.{note_id}"}, timeout=_TIMEOUT

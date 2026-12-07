@@ -23,7 +23,9 @@ class StorageConfig:
     supabase_url: str = ""
     supabase_service_key: str = ""
     supabase_bucket: str = "macami-media"
-    api_token: str = ""                    # token de acceso a /api/notes y /api/media
+    admin_password: str = ""               # tu clave: crear, editar y borrar
+    viewer_password: str = ""              # la clave de tu pareja: solo ver
+    session_secret: str = ""               # firma de sesiones
     cors_origins: Tuple[str, ...] = ("http://localhost:5173",)
 
     @classmethod
@@ -36,6 +38,8 @@ class StorageConfig:
             supabase_url=os.environ.get("SUPABASE_URL", ""),
             supabase_service_key=os.environ.get("SUPABASE_SERVICE_KEY", ""),
             supabase_bucket=os.environ.get("SUPABASE_BUCKET", "macami-media"),
-            api_token=os.environ.get("MACAMI_API_TOKEN", ""),
+            admin_password=os.environ.get("MACAMI_ADMIN_PASSWORD", ""),
+            viewer_password=os.environ.get("MACAMI_VIEWER_PASSWORD", ""),
+            session_secret=os.environ.get("MACAMI_SESSION_SECRET", ""),
             cors_origins=tuple(o.strip() for o in origins.split(",") if o.strip()),
         )

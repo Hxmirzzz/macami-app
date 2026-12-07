@@ -2,7 +2,7 @@ import { Images, Music, Plus } from "lucide-react";
 import { motion } from "motion/react";
 import type { Note } from "../api";
 import { usePlayer } from "../player";
-import { DeleteButton, Empty, Header, Photo, Problem, useApp, useNotes, useSong } from "../ui";
+import { Empty, Header, NoteActions, Photo, Problem, useApp, useNotes, useSong } from "../ui";
 
 const when = (n: Note) => n.event_date ?? n.created_at.slice(0, 10);
 const nice = (iso: string) =>
@@ -32,7 +32,7 @@ function Moment({ note, reload }: { note: Note; reload: () => void }) {
           </button>
         )}
         <span style={{ marginLeft: "auto" }}>
-          <DeleteButton id={note.id} onDone={reload} />
+          <NoteActions note={note} onDone={reload} />
         </span>
       </div>
     </motion.article>
@@ -41,7 +41,7 @@ function Moment({ note, reload }: { note: Note; reload: () => void }) {
 
 export function Story() {
   const { notes, error, loading, reload } = useNotes("moment");
-  const { compose } = useApp();
+  const { compose, isAdmin } = useApp();
   const sorted = [...notes].sort((a, b) => when(a).localeCompare(when(b)));
 
   return (
@@ -50,9 +50,11 @@ export function Story() {
         eyebrow="Momento a momento"
         title="Nuestra historia"
         action={
-          <button className="icon-btn" onClick={() => compose("moment")} aria-label="Agregar momento">
-            <Plus size={22} />
-          </button>
+          isAdmin && (
+            <button className="icon-btn" onClick={() => compose("moment")} aria-label="Agregar momento">
+              <Plus size={22} />
+            </button>
+          )
         }
       />
       {error && <Problem message={error} />}
@@ -60,11 +62,13 @@ export function Story() {
         <Empty
           icon={Images}
           title="Su historia empieza aquí"
-          text="Guarda el primer recuerdo con foto, fecha y canción."
+          text={isAdmin ? "Guarda el primer recuerdo con foto, fecha y canción." : "Los recuerdos de los dos aparecerán aquí."}
           action={
-            <button className="btn primary" onClick={() => compose("moment")}>
-              Agregar momento
-            </button>
+            isAdmin && (
+              <button className="btn primary" onClick={() => compose("moment")}>
+                Agregar momento
+              </button>
+            )
           }
         />
       )}

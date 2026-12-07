@@ -1,4 +1,4 @@
-import { Camera, Play, Search, Trash2, X, type LucideIcon } from "lucide-react";
+import { Camera, Pencil, Play, Search, Trash2, X, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion, useDragControls } from "motion/react";
 import { createContext, useCallback, useContext, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -8,8 +8,11 @@ export type Tab = "home" | "music" | "cards" | "story" | "games";
 
 export const AppContext = createContext<{
   go: (tab: Tab) => void;
-  compose: (kind: Kind, title?: string) => void;
+  compose: (kind: Kind) => void;
   openSettings: () => void;
+  edit: (note: Note) => void;
+  logout: () => void;
+  isAdmin: boolean;
   openPlayer: () => void;
   /** Cambia cada vez que se guarda algo, para recargar listas. */
   version: number;
@@ -33,6 +36,27 @@ export function useNotes(kind?: Kind) {
   }, [kind]);
   useEffect(reload, [reload, version]);
   return { notes, error, loading, reload };
+}
+
+const SEEN_KEY = "macami_seen";
+const readSeen = (): string[] => {
+  try {
+    return JSON.parse(localStorage.getItem(SEEN_KEY) ?? "[]");
+  } catch {
+    return [];
+  }
+};
+
+export function useSeen() {
+  const { isAdmin } = useApp();
+  const [seen, setSeen] = useState(readSeen);
+  const markSeen = useCallback((id: string) => {
+    const next = [...new Set([...readSeen(), id])];
+    localStorage.setItem(SEEN_KEY, JSON.stringify(next));
+    setSeen(next);
+  }, []);
+  const isNew = (note: Note) => !isAdmin && !note.locked && !seen.includes(note.id);
+  return { isNew, markSeen };
 }
 
 export function useSong(id: string | null) {
@@ -74,13 +98,9 @@ export function Empty({ icon: Icon, title, text, action }: { icon: LucideIcon; t
 }
 
 export function Problem({ message }: { message: string }) {
-  const { openSettings } = useApp();
   return (
     <div className="card stack" role="alert">
       <p>{message}</p>
-      <button className="btn" onClick={openSettings}>
-        Revisar conexión
-      </button>
     </div>
   );
 }
@@ -150,21 +170,29 @@ export function Photo({ id }: { id: string }) {
   return url ? <img className="photo" src={url} alt="Recuerdo adjunto" /> : null;
 }
 
-export function DeleteButton({ id, onDone }: { id: string; onDone: () => void }) {
+/** Editar y borrar: solo para quien administra. */
+export function NoteActions({ note, onDone }: { note: Note; onDone: () => void }) {
+  const { isAdmin, edit } = useApp();
   const [sure, setSure] = useState(false);
+  if (!isAdmin) return null;
   return (
-    <button
-      className={sure ? "delete sure" : "delete"}
-      aria-label="Borrar"
-      onClick={() => {
-        if (!sure) return setSure(true);
-        api.deleteNote(id).then(onDone);
-      }}
-      onBlur={() => setSure(false)}
-    >
-      <Trash2 size={15} />
-      {sure && "¿Borrar?"}
-    </button>
+    <div className="note-actions">
+      <button className="delete" aria-label={`Editar ${note.title}`} onClick={() => edit(note)}>
+        <Pencil size={15} />
+      </button>
+      <button
+        className={sure ? "delete sure" : "delete"}
+        aria-label={`Borrar ${note.title}`}
+        onClick={() => {
+          if (!sure) return setSure(true);
+          api.deleteNote(note.id).then(onDone);
+        }}
+        onBlur={() => setSure(false)}
+      >
+        <Trash2 size={15} />
+        {sure && "¿Borrar?"}
+      </button>
+    </div>
   );
 }
 
@@ -238,28 +266,40 @@ export function SongList({ songs, onPick, activeId }: { songs: Song[]; onPick: (
   );
 }
 
-export function NoteComposer({ kind, initialTitle = "", onSaved }: { kind: Kind; initialTitle?: string; onSaved: () => void }) {
-  const [title, setTitle] = useState(initialTitle);
-  const [body, setBody] = useState("");
-  const [author, setAuthor] = useState(localStorage.getItem("macami_author") ?? "");
-  const [date, setDate] = useState("");
-  const [song, setSong] = useState<Song | null>(null);
-  const [start, setStart] = useState(0);
+export function NoteComposer({ kind, note, onSaved }: { kind: Kind; note?: Note; onSaved: () => void }) {
+  const initialDate =
+    kind === "moment" ? (note?.event_date ?? "") : note?.unlock_at ? new Date(note.unlock_at).toLocaleDateString("en-CA") : "";
+  const [title, setTitle] = useState(note?.title ?? "");
+  const [body, setBody] = useState(note?.body ?? "");
+  const [author, setAuthor] = useState(note?.author ?? localStorage.getItem("macami_author") ?? "");
+  const [date, setDate] = useState(initialDate);
+  const [songId, setSongId] = useState(note?.song_id ?? null);
+  const [picked, setPicked] = useState<Song | null>(null);
+  const loaded = useSong(picked ? null : songId);
+  const song = picked ?? loaded;
+  const [start, setStart] = useState(note?.song_start_seconds ?? 0);
   const [lyrics, setLyrics] = useState<LyricsData | null>(null);
-  const [line, setLine] = useState("");
+  const [line, setLine] = useState(note?.highlighted_line ?? "");
+  const [photos, setPhotos] = useState(note?.attachment_ids ?? []);
   const [file, setFile] = useState<File | null>(null);
   const [status, setStatus] = useState("");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     setLyrics(null);
-    setLine("");
     let alive = true;
-    if (song && kind === "dedication") api.lyrics(song.id).then((l) => alive && setLyrics(l)).catch(() => {});
+    if (songId && kind === "dedication") api.lyrics(songId).then((l) => alive && setLyrics(l)).catch(() => {});
     return () => {
       alive = false;
     };
-  }, [song, kind]);
+  }, [songId, kind]);
+
+  const chooseSong = (next: Song | null) => {
+    setPicked(next);
+    setSongId(next?.id ?? null);
+    setLine("");
+    setStart(0);
+  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -267,21 +307,26 @@ export function NoteComposer({ kind, initialTitle = "", onSaved }: { kind: Kind;
     setSaving(true);
     setStatus("");
     try {
-      const attachments = file ? [(await api.upload(file)).id] : [];
-      const note: NewNote = {
+      const attachments = file ? [(await api.upload(file)).id] : photos;
+      const data: NewNote = {
         kind,
         title: title.trim(),
         body,
         author,
-        song_id: song?.id ?? null,
-        song_start_seconds: song ? start : null,
+        song_id: songId,
+        song_start_seconds: songId ? start : null,
         highlighted_line: line || null,
         attachment_ids: attachments,
-        unlock_at: kind === "open_when" && date ? new Date(`${date}T00:00:00`).toISOString() : null,
+        unlock_at:
+          kind !== "open_when" || !date
+            ? null
+            : date === initialDate
+              ? (note?.unlock_at ?? null)
+              : new Date(`${date}T00:00:00`).toISOString(),
         event_date: kind === "moment" && date ? date : null,
       };
       localStorage.setItem("macami_author", author);
-      await api.createNote(note);
+      await (note ? api.updateNote(note.id, data) : api.createNote(data));
       onSaved();
     } catch (err) {
       setStatus((err as Error).message);
@@ -316,13 +361,21 @@ export function NoteComposer({ kind, initialTitle = "", onSaved }: { kind: Kind;
       )}
       <label className="file-drop">
         <Camera size={22} />
-        {file ? file.name : "Agregar una foto"}
+        {file ? file.name : photos.length ? "Cambiar la foto" : "Agregar una foto"}
         <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
       </label>
 
+      {photos.length > 0 && !file && (
+        <button type="button" className="link" onClick={() => setPhotos([])}>
+          Quitar la foto actual
+        </button>
+      )}
+
       <div className="stack">
         <h3>Canción</h3>
-        {song ? (
+        {songId && !song ? (
+          <p className="muted">Cargando la canción…</p>
+        ) : song ? (
           <>
             <div className="row chosen">
               {song.cover_url && <img className="cover" src={song.cover_url} alt="" />}
@@ -330,7 +383,7 @@ export function NoteComposer({ kind, initialTitle = "", onSaved }: { kind: Kind;
                 <strong className="clip" style={{ display: "block" }}>{song.title}</strong>
                 <small className="clip">{song.artist}</small>
               </span>
-              <button type="button" className="link" onClick={() => setSong(null)}>
+              <button type="button" className="link" onClick={() => chooseSong(null)}>
                 Cambiar
               </button>
             </div>
@@ -352,14 +405,14 @@ export function NoteComposer({ kind, initialTitle = "", onSaved }: { kind: Kind;
             )}
           </>
         ) : (
-          <SongSearch onPick={setSong} />
+          <SongSearch onPick={chooseSong} />
         )}
       </div>
 
       <div className="save">
         {status && <p className="muted" role="alert">{status}</p>}
         <button type="submit" className="btn primary block" disabled={saving}>
-          {saving ? "Guardando…" : "Guardar"}
+          {saving ? "Guardando…" : note ? "Guardar cambios" : "Enviar"}
         </button>
       </div>
     </form>

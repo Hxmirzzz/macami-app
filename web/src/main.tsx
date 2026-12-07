@@ -2,15 +2,16 @@ import "@fontsource-variable/fraunces";
 import "@fontsource-variable/plus-jakarta-sans";
 import { Gamepad2, Heart, Images, Mail, Music, Pause, Play, type LucideIcon } from "lucide-react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
-import { StrictMode, useState } from "react";
+import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import type { Kind } from "./api";
+import { getSession, saveSession, SESSION_EXPIRED, type Kind, type Note, type Session } from "./api";
 import { PlayerProvider, usePlayer } from "./player";
 import "./styles.css";
 import { AppContext, NoteComposer, Sheet, type Tab } from "./ui";
 import { Cards } from "./views/Cards";
 import { Games } from "./views/Games";
 import { Home } from "./views/Home";
+import { Login } from "./views/Login";
 import { Music as MusicView, NowPlaying } from "./views/PlayerView";
 import { Settings } from "./views/Settings";
 import { Story } from "./views/Story";
@@ -44,13 +45,25 @@ function MiniPlayer({ onOpen }: { onOpen: () => void }) {
   );
 }
 
-function App() {
+function App({ session, logout }: { session: Session; logout: () => void }) {
   const [tab, setTab] = useState<Tab>(() => (location.hash.startsWith("#nota=") ? "cards" : "home"));
-  const [composing, setComposing] = useState<{ kind: Kind; title: string } | null>(null);
+  const [composing, setComposing] = useState<{ kind: Kind; note?: Note } | null>(null);
   const [settings, setSettings] = useState(false);
   const [player, setPlayer] = useState(false);
   const [version, setVersion] = useState(0);
   const View = TABS[tab][2];
+  const isAdmin = session.role === "admin";
+
+  // Lo que envíes aparece sin recargar: al volver a la app y cada 30 segundos.
+  useEffect(() => {
+    const refresh = () => document.visibilityState === "visible" && setVersion((v) => v + 1);
+    const timer = setInterval(refresh, 30_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, []);
 
   const go = (next: Tab) => {
     setTab(next);
@@ -62,7 +75,10 @@ function App() {
       value={{
         go,
         version,
-        compose: (kind, title = "") => setComposing({ kind, title }),
+        compose: (kind) => setComposing({ kind }),
+        edit: (note) => setComposing({ kind: note.kind, note }),
+        logout,
+        isAdmin,
         openSettings: () => setSettings(true),
         openPlayer: () => setPlayer(true),
       }}
@@ -99,11 +115,11 @@ function App() {
           </nav>
         </div>
 
-        <Sheet open={composing !== null} title={composing ? TITLES[composing.kind] : ""} onClose={() => setComposing(null)}>
+        <Sheet open={composing !== null} title={composing ? (composing.note ? "Editar" : TITLES[composing.kind]) : ""} onClose={() => setComposing(null)}>
           {composing && (
             <NoteComposer
               kind={composing.kind}
-              initialTitle={composing.title}
+              note={composing.note}
               onSaved={() => {
                 setComposing(null);
                 setVersion((v) => v + 1);
@@ -114,18 +130,37 @@ function App() {
         <Sheet open={player} title="Sonando" full onClose={() => setPlayer(false)}>
           <NowPlaying />
         </Sheet>
-        <Sheet open={settings} title="Ajustes" onClose={() => setSettings(false)}>
-          <Settings onConnected={() => setVersion((v) => v + 1)} />
+        <Sheet open={settings} title="Tu cuenta" onClose={() => setSettings(false)}>
+          <Settings />
         </Sheet>
       </MotionConfig>
     </AppContext.Provider>
   );
 }
 
+function Root() {
+  const [session, setSession] = useState(getSession);
+  const { stop } = usePlayer();
+
+  const change = (next: Session | null) => {
+    saveSession(next);
+    setSession(next);
+    if (!next) stop();
+  };
+
+  useEffect(() => {
+    const expired = () => change(null);
+    window.addEventListener(SESSION_EXPIRED, expired);
+    return () => window.removeEventListener(SESSION_EXPIRED, expired);
+  });
+
+  return session ? <App session={session} logout={() => change(null)} /> : <Login onLogin={change} />;
+}
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <PlayerProvider>
-      <App />
+      <Root />
     </PlayerProvider>
   </StrictMode>,
 );

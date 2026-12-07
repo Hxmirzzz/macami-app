@@ -8,7 +8,7 @@ import { Letters } from "./Letters";
 const SECTIONS = { dedication: "Dedicatorias", open_when: "Abrir cuando" } as const;
 
 export function Cards() {
-  const { compose } = useApp();
+  const { compose, isAdmin } = useApp();
   const [section, setSection] = useState<keyof typeof SECTIONS>("dedication");
   return (
     <>
@@ -16,9 +16,11 @@ export function Cards() {
         eyebrow="Escritas con música"
         title="Cartas"
         action={
-          <button className="btn primary small" onClick={() => compose(section)}>
-            <Plus size={16} /> Nueva
-          </button>
+          isAdmin && (
+            <button className="btn primary small" onClick={() => compose(section)}>
+              <Plus size={16} /> Nueva
+            </button>
+          )
         }
       />
       <div className="segmented">

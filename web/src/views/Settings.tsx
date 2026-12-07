@@ -1,38 +1,18 @@
-import { useState, type FormEvent } from "react";
-import { api, getToken, setToken } from "../api";
+import { LogOut } from "lucide-react";
+import { useApp } from "../ui";
 
-export function Settings({ onConnected }: { onConnected: () => void }) {
-  const [value, setValue] = useState(getToken());
-  const [status, setStatus] = useState("");
-
-  const save = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!value.trim()) return setStatus("Escribe tu clave.");
-    setToken(value);
-    setStatus("Probando…");
-    try {
-      await api.notes();
-      setStatus("Conectado. Ya puedes usar tus recuerdos.");
-      onConnected();
-    } catch (err) {
-      setStatus((err as Error).message);
-    }
-  };
-
+export function Settings() {
+  const { isAdmin, logout } = useApp();
   return (
-    <form className="composer" onSubmit={save}>
-      <p className="muted">
-        La clave es el valor de <code>MACAMI_API_TOKEN</code> de tu archivo <code>backend/.env</code>. Se guarda solo en este
-        navegador.
+    <div className="composer">
+      <p>
+        {isAdmin
+          ? "Entraste como quien administra: puedes crear, editar y borrar."
+          : "Aquí aparece todo lo que te dejen con cariño."}
       </p>
-      <label>
-        Clave privada
-        <input type="password" autoComplete="off" value={value} onChange={(e) => setValue(e.target.value)} />
-      </label>
-      <button className="btn primary block" type="submit">
-        Guardar y probar
+      <button className="btn outline block" onClick={logout}>
+        <LogOut size={18} /> Cerrar sesión
       </button>
-      <p role="status" className="muted">{status}</p>
-    </form>
+    </div>
   );
 }

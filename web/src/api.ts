@@ -29,26 +29,43 @@ export type Note = {
 
 export type NewNote = Partial<Omit<Note, "id" | "created_at" | "locked">> & { kind: Kind; title: string };
 
-const TOKEN_KEY = "macami_token";
-export const getToken = () => localStorage.getItem(TOKEN_KEY) ?? "";
-export const setToken = (t: string) => localStorage.setItem(TOKEN_KEY, t.trim());
+export type Session = { token: string; role: "admin" | "viewer" };
+
+const SESSION_KEY = "macami_session";
+export const SESSION_EXPIRED = "macami:expired";
+
+export function getSession(): Session | null {
+  try {
+    return JSON.parse(localStorage.getItem(SESSION_KEY) ?? "null");
+  } catch {
+    return null;
+  }
+}
+export const saveSession = (s: Session | null) =>
+  s ? localStorage.setItem(SESSION_KEY, JSON.stringify(s)) : localStorage.removeItem(SESSION_KEY);
 
 async function request(path: string, init: RequestInit = {}, auth = false): Promise<Response> {
   const headers = new Headers(init.headers);
-  if (auth) headers.set("Authorization", `Bearer ${getToken()}`);
+  if (auth) headers.set("Authorization", `Bearer ${getSession()?.token ?? ""}`);
   let res: Response;
   try {
     res = await fetch(`/api${path}`, { ...init, headers });
   } catch {
-    throw new Error("No hay conexión con la API. ¿Está corriendo el backend?");
+    throw new Error("No hay conexión. Inténtalo en un momento.");
   }
   if (!res.ok) {
-    if (res.status === 401) throw new Error("Clave incorrecta. Revísala en Ajustes.");
+    if (res.status === 401 && auth) window.dispatchEvent(new Event(SESSION_EXPIRED));
     const data = await res.json().catch(() => null);
     throw new Error(typeof data?.detail === "string" ? data.detail : `Error ${res.status}`);
   }
   return res;
 }
+
+const json = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
 
 export const api = {
   search: (q: string): Promise<Song[]> =>
@@ -59,12 +76,11 @@ export const api = {
     request(`/songs/${id}/lyrics?estimate=true`).then((r) => r.json()),
   notes: (kind?: Kind): Promise<Note[]> =>
     request(`/notes${kind ? `?kind=${kind}` : ""}`, {}, true).then((r) => r.json()),
-  createNote: (note: NewNote): Promise<Note> =>
-    request(
-      "/notes",
-      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(note) },
-      true,
-    ).then((r) => r.json()),
+  login: (password: string): Promise<Session> =>
+    request("/auth/login", json("POST", { password })).then((r) => r.json()),
+  createNote: (note: NewNote): Promise<Note> => request("/notes", json("POST", note), true).then((r) => r.json()),
+  updateNote: (id: string, note: NewNote): Promise<Note> =>
+    request(`/notes/${id}`, json("PUT", note), true).then((r) => r.json()),
   deleteNote: (id: string) => request(`/notes/${id}`, { method: "DELETE" }, true),
   upload: (file: File): Promise<{ id: string }> =>
     request("/media", { method: "POST", headers: { "Content-Type": file.type }, body: file }, true).then((r) =>

@@ -1,7 +1,7 @@
 import { CalendarHeart, ChevronRight, Lock, Mail, Music, Settings2 } from "lucide-react";
 import { motion } from "motion/react";
 import { Heart3D } from "../Scene";
-import { Header, Problem, useApp, useNotes } from "../ui";
+import { Header, Problem, useApp, useNotes, useSeen } from "../ui";
 
 const greeting = () => {
   const h = new Date().getHours();
@@ -9,9 +9,11 @@ const greeting = () => {
 };
 
 export function Home() {
-  const { go, compose, openSettings } = useApp();
+  const { go, compose, openSettings, isAdmin } = useApp();
+  const { isNew } = useSeen();
   const { notes, error } = useNotes();
   const dedications = notes.filter((n) => n.kind === "dedication");
+  const fresh = notes.filter(isNew).length;
   const next = notes
     .filter((n) => n.locked && n.unlock_at)
     .sort((a, b) => a.unlock_at!.localeCompare(b.unlock_at!))[0];
@@ -23,7 +25,7 @@ export function Home() {
         eyebrow={greeting()}
         title="Macami"
         action={
-          <button className="icon-btn" onClick={openSettings} aria-label="Ajustes">
+          <button className="icon-btn" onClick={openSettings} aria-label="Tu cuenta">
             <Settings2 size={20} />
           </button>
         }
@@ -31,15 +33,26 @@ export function Home() {
 
       <section className="hero">
         <Heart3D />
-        <h2>{dedications[0] ? dedications[0].title : "Empiecen su historia"}</h2>
-        <p className="muted">{dedications[0] ? "Hay una dedicatoria esperando." : "La primera canción dedicada se guarda aquí."}</p>
-        <button className="btn primary" onClick={() => (dedications[0] ? go("cards") : compose("dedication"))}>
-          {dedications[0] ? "Abrir mis cartas" : "Dedicar una canción"}
-        </button>
+        <h2>{dedications[0] ? dedications[0].title : "Su historia empieza aquí"}</h2>
+        <p className="muted">
+          {fresh > 0
+            ? `Tienes ${fresh === 1 ? "algo nuevo" : `${fresh} cosas nuevas`} por ver.`
+            : dedications[0]
+              ? "La última dedicatoria."
+              : isAdmin
+                ? "La primera canción dedicada se guarda aquí."
+                : "Muy pronto habrá algo para ti."}
+        </p>
+        {(dedications[0] || isAdmin) && (
+          <button className="btn primary" onClick={() => (dedications[0] ? go("cards") : compose("dedication"))}>
+            {dedications[0] ? "Abrir las cartas" : "Dedicar una canción"}
+          </button>
+        )}
       </section>
 
       {error && <Problem message={error} />}
 
+      {isAdmin && (
       <section className="actions">
         {(
           [
@@ -56,6 +69,7 @@ export function Home() {
           </motion.button>
         ))}
       </section>
+      )}
 
       {next && (
         <button className="card row" style={{ textAlign: "left" }} onClick={() => go("cards")}>
@@ -64,7 +78,7 @@ export function Home() {
           </span>
           <span className="grow">
             <strong className="clip" style={{ display: "block" }}>{next.title}</strong>
-            <small>Se abre en {days === 1 ? "1 día" : `${days} días`}</small>
+            <small>{isAdmin ? "Tu pareja la podrá abrir" : "Se abre"} en {days === 1 ? "1 día" : `${days} días`}</small>
           </span>
           <ChevronRight size={20} />
         </button>

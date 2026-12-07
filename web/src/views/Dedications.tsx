@@ -1,17 +1,16 @@
-import { Heart, Link2, Mail, Pause, Play, Reply, X } from "lucide-react";
+import { Heart, Link2, Mail, Pause, Play, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Note } from "../api";
 import { usePlayer } from "../player";
-import { DeleteButton, Empty, Photo, Problem, useApp, useNotes, useSong } from "../ui";
+import { Empty, NoteActions, Photo, Problem, useApp, useNotes, useSeen, useSong } from "../ui";
 
 function Envelope({ note, onClose }: { note: Note; onClose: () => void }) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const song = useSong(note.song_id);
   const { play, stop, playing, toggle } = usePlayer();
-  const { compose } = useApp();
 
   useEffect(() => stop, [stop]);
 
@@ -78,15 +77,6 @@ function Envelope({ note, onClose }: { note: Note; onClose: () => void }) {
             </motion.p>
           )}
           <button
-            className="btn primary block"
-            onClick={() => {
-              onClose();
-              compose("dedication", `Re: ${note.title}`.slice(0, 120));
-            }}
-          >
-            <Reply size={18} /> Responder con una canción
-          </button>
-          <button
             className="btn outline block"
             onClick={() => void navigator.clipboard.writeText(`${location.origin}/#nota=${note.id}`).then(() => setCopied(true))}
           >
@@ -100,7 +90,8 @@ function Envelope({ note, onClose }: { note: Note; onClose: () => void }) {
 
 export function Dedications() {
   const { notes, error, loading, reload } = useNotes("dedication");
-  const { compose } = useApp();
+  const { compose, isAdmin } = useApp();
+  const { isNew, markSeen } = useSeen();
   const [selected, setSelected] = useState<Note | null>(null);
 
   useEffect(() => {
@@ -108,6 +99,10 @@ export function Dedications() {
     const found = notes.find((n) => n.id === id);
     if (found) setSelected(found);
   }, [notes]);
+
+  useEffect(() => {
+    if (selected) markSeen(selected.id);
+  }, [selected, markSeen]);
 
   const close = () => {
     setSelected(null);
@@ -121,17 +116,20 @@ export function Dedications() {
         <Empty
           icon={Mail}
           title="Aún no hay dedicatorias"
-          text="Elige una canción, escribe unas palabras y envíaselas."
+          text={isAdmin ? "Elige una canción, escribe unas palabras y envíaselas." : "Muy pronto aparecerá algo aquí para ti."}
           action={
-            <button className="btn primary" onClick={() => compose("dedication")}>
-              Escribir la primera
-            </button>
+            isAdmin && (
+              <button className="btn primary" onClick={() => compose("dedication")}>
+                Escribir la primera
+              </button>
+            )
           }
         />
       )}
       <div className="tiles">
         {notes.map((n, i) => (
           <motion.div key={n.id} className="tile" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}>
+            {isNew(n) && <span className="chip-new">Nueva</span>}
             <button className="tile-open" onClick={() => setSelected(n)}>
               <span className="tile-art">
                 <Mail size={32} />
@@ -141,7 +139,7 @@ export function Dedications() {
                 <small>{n.author ? `De ${n.author}` : "Para ti"}</small>
               </span>
             </button>
-            <DeleteButton id={n.id} onDone={reload} />
+            <NoteActions note={n} onDone={reload} />
           </motion.div>
         ))}
       </div>

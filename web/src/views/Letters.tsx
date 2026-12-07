@@ -3,7 +3,7 @@ import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import type { Note } from "../api";
 import { usePlayer } from "../player";
-import { DeleteButton, Empty, Photo, Problem, Sheet, useApp, useNotes, useSong } from "../ui";
+import { Empty, NoteActions, Photo, Problem, Sheet, useApp, useNotes, useSeen, useSong } from "../ui";
 
 function countdown(ms: number) {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -32,7 +32,8 @@ function Content({ note }: { note: Note }) {
   );
 }
 
-function Tile({ note, now, reload, onOpen }: { note: Note; now: number; reload: () => void; onOpen: () => void }) {
+function Tile({ note, now, reload, onOpen, fresh }: { note: Note; now: number; reload: () => void; onOpen: () => void; fresh: boolean }) {
+  const { isAdmin } = useApp();
   const [shake, setShake] = useState(0);
   const remaining = note.unlock_at ? new Date(note.unlock_at).getTime() - now : 0;
   const due = note.locked && remaining <= 0;
@@ -47,21 +48,23 @@ function Tile({ note, now, reload, onOpen }: { note: Note; now: number; reload: 
       className={note.locked ? "tile locked" : "tile"}
       animate={shake ? { x: [0, -8, 8, -5, 5, 0] } : { x: 0 }}
     >
-      <button className="tile-open" onClick={() => (note.locked ? setShake((s) => s + 1) : onOpen())}>
+      {fresh && <span className="chip-new">Nueva</span>}
+      <button className="tile-open" onClick={() => (note.locked && !isAdmin ? setShake((s) => s + 1) : onOpen())}>
         <span className="tile-art">{note.locked ? <Lock size={30} /> : <MailOpen size={32} />}</span>
         <span>
           <strong>{note.title}</strong>
           <small>{note.locked ? `Se abre en ${countdown(remaining)}` : "Toca para abrir"}</small>
         </span>
       </button>
-      <DeleteButton id={note.id} onDone={reload} />
+      <NoteActions note={note} onDone={reload} />
     </motion.div>
   );
 }
 
 export function Letters() {
   const { notes, error, loading, reload } = useNotes("open_when");
-  const { compose } = useApp();
+  const { compose, isAdmin } = useApp();
+  const { isNew, markSeen } = useSeen();
   const [now, setNow] = useState(Date.now());
   const [selected, setSelected] = useState<Note | null>(null);
 
@@ -77,17 +80,29 @@ export function Letters() {
         <Empty
           icon={Lock}
           title="Cartas para después"
-          text="Déjale palabras para cuando te extrañe o para una fecha especial."
+          text={isAdmin ? "Déjale palabras para cuando te extrañe o para una fecha especial." : "Aquí aparecerán cartas guardadas para ti."}
           action={
-            <button className="btn primary" onClick={() => compose("open_when")}>
-              Escribir una carta
-            </button>
+            isAdmin && (
+              <button className="btn primary" onClick={() => compose("open_when")}>
+                Escribir una carta
+              </button>
+            )
           }
         />
       )}
       <div className="tiles">
         {notes.map((n) => (
-          <Tile key={n.id} note={n} now={now} reload={reload} onOpen={() => setSelected(n)} />
+          <Tile
+            key={n.id}
+            note={n}
+            now={now}
+            reload={reload}
+            fresh={isNew(n)}
+            onOpen={() => {
+              markSeen(n.id);
+              setSelected(n);
+            }}
+          />
         ))}
       </div>
       <Sheet open={selected !== null} title={selected?.title ?? ""} onClose={() => setSelected(null)}>

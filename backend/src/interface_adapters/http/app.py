@@ -5,12 +5,12 @@ Ejecutar desde backend/:
     uvicorn src.interface_adapters.http.server:app --reload
 
 Seguridad:
-- /api/notes y /api/media exigen `Authorization: Bearer <MACAMI_API_TOKEN>`.
-  Si el token no está configurado, esos endpoints quedan DESACTIVADOS (503).
+- Login con dos claves: admin (crea/edita/borra) y viewer (solo ve).
+- Sin MACAMI_ADMIN_PASSWORD la parte privada queda DESACTIVADA (503).
+- Bloqueo temporal tras varios intentos fallidos.
 - Imágenes validadas por contenido, limitadas a 5 MB y sin metadatos EXIF.
 - Respuestas privadas con Cache-Control: no-store.
 """
-import hmac
 from dataclasses import asdict
 from datetime import date, datetime
 from typing import Callable, List, Optional
@@ -29,6 +29,7 @@ from src.domain.repositories.song_repository import SongRepository
 from src.domain.services.lyrics_sync_service import LyricsSyncService
 from src.domain.services.media_policy import MAX_IMAGE_BYTES
 from src.infrastructure.config.storage_config import StorageConfig
+from src.infrastructure.security.auth import ADMIN, AuthService, LoginLimiter
 
 PREVIEW_SECONDS = 30
 MAX_AUDIO_BYTES = 3 * 1024 * 1024
@@ -44,6 +45,10 @@ def download_preview(url: str) -> bytes:
     if r.status_code != 200 or len(r.content) > MAX_AUDIO_BYTES:
         raise ValueError("Respuesta de audio inválida")
     return r.content
+
+
+class LoginIn(BaseModel):
+    password: str = Field(min_length=1, max_length=200)
 
 
 class NoteIn(BaseModel):
@@ -103,7 +108,7 @@ def create_app(
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(config.cors_origins),
-        allow_methods=["GET", "POST", "DELETE"],
+        allow_methods=["GET", "POST", "PUT", "DELETE"],
         allow_headers=["Authorization", "Content-Type"],
     )
 
@@ -112,17 +117,40 @@ def create_app(
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
-        if request.url.path.startswith(("/api/notes", "/api/media")):
+        if request.url.path.startswith(("/api/notes", "/api/media", "/api/auth")):
             response.headers["Cache-Control"] = "no-store"
         return response
 
-    def require_token(request: Request) -> None:
-        if not config.api_token:
-            raise HTTPException(503, "API privada desactivada: configura MACAMI_API_TOKEN")
+    auth = AuthService(config.admin_password, config.viewer_password, config.session_secret)
+    limiter = LoginLimiter()
+
+    def require_user(request: Request) -> str:
+        if not auth.enabled:
+            raise HTTPException(503, "Falta configurar las claves de acceso en el servidor")
         header = request.headers.get("Authorization", "")
-        supplied = header[7:] if header.startswith("Bearer ") else ""
-        if not hmac.compare_digest(supplied.encode(), config.api_token.encode()):
-            raise HTTPException(401, "No autorizado")
+        role = auth.role_of(header[7:]) if header.startswith("Bearer ") else None
+        if not role:
+            raise HTTPException(401, "Inicia sesión de nuevo")
+        return role
+
+    def require_admin(role: str = Depends(require_user)) -> str:
+        if role != ADMIN:
+            raise HTTPException(403, "Solo quien administra puede hacer esto")
+        return role
+
+    @app.post("/api/auth/login")
+    def login(payload: LoginIn, request: Request):
+        if not auth.enabled:
+            raise HTTPException(503, "Falta configurar las claves de acceso en el servidor")
+        client = request.client.host if request.client else "desconocido"
+        if limiter.blocked(client):
+            raise HTTPException(429, "Demasiados intentos. Espera 15 minutos.")
+        session = auth.login(payload.password)
+        if not session:
+            limiter.fail(client)
+            raise HTTPException(401, "Clave incorrecta")
+        limiter.reset(client)
+        return session
 
     # ---------- Público (metadatos de canciones) ----------
 
@@ -181,42 +209,48 @@ def create_app(
 
     # ---------- Privado (notas e imágenes) ----------
 
-    @app.post("/api/notes", status_code=201, dependencies=[Depends(require_token)])
+    def note_fields(payload: NoteIn) -> dict:
+        data = payload.model_dump()
+        data["attachment_ids"] = tuple(data["attachment_ids"])
+        return data
+
+    @app.post("/api/notes", status_code=201, dependencies=[Depends(require_admin)])
     def create_note(payload: NoteIn):
         try:
-            note = notes_uc.create_note(
-                kind=payload.kind, title=payload.title, body=payload.body,
-                author=payload.author, song_id=payload.song_id,
-                song_start_seconds=payload.song_start_seconds,
-                highlighted_line=payload.highlighted_line,
-                unlock_at=payload.unlock_at,
-                event_date=payload.event_date,
-                attachment_ids=tuple(payload.attachment_ids),
-            )
+            note = notes_uc.create_note(**note_fields(payload))
         except ValueError as exc:
             raise HTTPException(422, str(exc))
-        # Quien la crea ve su contenido; el flag `locked` refleja si ya está abierta.
         return _note_json(NoteView(note=note, locked=note.is_locked()))
 
-    @app.get("/api/notes", dependencies=[Depends(require_token)])
-    def list_notes(kind: Optional[NoteKind] = None):
-        return [_note_json(v) for v in notes_uc.list_notes(kind)]
+    @app.put("/api/notes/{note_id}", dependencies=[Depends(require_admin)])
+    def update_note(note_id: str, payload: NoteIn):
+        try:
+            note = notes_uc.update_note(note_id, **note_fields(payload))
+        except ValueError as exc:
+            raise HTTPException(422, str(exc))
+        if not note:
+            raise HTTPException(404, "Nota no encontrada")
+        return _note_json(NoteView(note=note, locked=note.is_locked()))
 
-    @app.get("/api/notes/{note_id}", dependencies=[Depends(require_token)])
-    def get_note(note_id: str):
-        view = notes_uc.get_note(note_id)
+    @app.get("/api/notes")
+    def list_notes(kind: Optional[NoteKind] = None, role: str = Depends(require_user)):
+        return [_note_json(v) for v in notes_uc.list_notes(kind, reveal=role == ADMIN)]
+
+    @app.get("/api/notes/{note_id}")
+    def get_note(note_id: str, role: str = Depends(require_user)):
+        view = notes_uc.get_note(note_id, reveal=role == ADMIN)
         if not view:
             raise HTTPException(404, "Nota no encontrada")
         return _note_json(view)
 
     @app.delete("/api/notes/{note_id}", status_code=204,
-                dependencies=[Depends(require_token)])
+                dependencies=[Depends(require_admin)])
     def delete_note(note_id: str):
         if not notes_uc.delete_note(note_id):
             raise HTTPException(404, "Nota no encontrada")
         return Response(status_code=204)
 
-    @app.post("/api/media", status_code=201, dependencies=[Depends(require_token)])
+    @app.post("/api/media", status_code=201, dependencies=[Depends(require_admin)])
     async def upload_media(request: Request):
         declared = request.headers.get("content-length")
         if declared and declared.isdigit() and int(declared) > MAX_IMAGE_BYTES:
@@ -229,7 +263,7 @@ def create_app(
         return {"id": asset.id, "content_type": asset.content_type,
                 "size_bytes": asset.size_bytes}
 
-    @app.get("/api/media/{asset_id}", dependencies=[Depends(require_token)])
+    @app.get("/api/media/{asset_id}", dependencies=[Depends(require_user)])
     def get_media(asset_id: str):
         media = notes_uc.media
         url = media.signed_url(asset_id)

@@ -68,12 +68,29 @@ class ManageNotesUseCase:
         self._notes.add(note)
         return note
 
-    def list_notes(self, kind: Optional[NoteKind] = None) -> List[NoteView]:
-        return [self._view(n) for n in self._notes.list(kind)]
+    def update_note(self, note_id: str, **changes) -> Optional[Note]:
+        """Reemplaza el contenido; conserva id y fecha de creación."""
+        current = self._notes.get(note_id)
+        if not current:
+            return None
+        changes["attachment_ids"] = tuple(changes.get("attachment_ids", current.attachment_ids))
+        for asset_id in changes["attachment_ids"]:
+            if not _ASSET_ID_RE.match(asset_id):
+                raise ValueError("Identificador de adjunto inválido")
+        if "title" in changes:
+            changes["title"] = changes["title"].strip()
+        updated = replace(current, **changes)
+        self._notes.update(updated)
+        for asset_id in set(current.attachment_ids) - set(updated.attachment_ids):
+            self._media.delete(asset_id)
+        return updated
 
-    def get_note(self, note_id: str) -> Optional[NoteView]:
+    def list_notes(self, kind: Optional[NoteKind] = None, reveal: bool = False) -> List[NoteView]:
+        return [self._view(n, reveal) for n in self._notes.list(kind)]
+
+    def get_note(self, note_id: str, reveal: bool = False) -> Optional[NoteView]:
         note = self._notes.get(note_id)
-        return self._view(note) if note else None
+        return self._view(note, reveal) if note else None
 
     def delete_note(self, note_id: str) -> bool:
         """Borrado real: elimina también las imágenes adjuntas (ISO A.8.10)."""
@@ -91,8 +108,11 @@ class ManageNotesUseCase:
             validate_image(data)  # revalida el resultado re-codificado
         return self._media.save(data, mime)
 
-    def _view(self, note: Note) -> NoteView:
+    def _view(self, note: Note, reveal: bool = False) -> NoteView:
+        """`reveal`: quien administra ve las cartas bloqueadas que escribió."""
         if note.is_locked(self._clock()):
+            if reveal:
+                return NoteView(note=note, locked=True)
             hidden = replace(
                 note, body="", attachment_ids=(), song_id=None,
                 song_start_seconds=None, highlighted_line=None,
