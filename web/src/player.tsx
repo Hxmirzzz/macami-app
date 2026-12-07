@@ -12,7 +12,11 @@ type PlayerApi = {
   error: string;
   /** Nivel de graves 0..1, leído por la escena 3D en cada frame. */
   level: { current: number };
-  play: (song: Song, startAt?: number, stopAfter?: number) => void;
+  play: (song: Song, startAt?: number, stopAfter?: number, loop?: boolean) => void;
+  /** Mueve el trozo en bucle sin recargar la canción. */
+  setSegment: (start: number, length: number) => void;
+  /** Segundo actual del audio, para animaciones fluidas. */
+  position: () => number;
   toggle: () => void;
   seek: (t: number) => void;
   setOffset: (s: number) => void;
@@ -27,7 +31,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const analyser = useRef<AnalyserNode | null>(null);
   const audioCtx = useRef<AudioContext | null>(null);
   const level = useRef(0);
-  const stopAt = useRef<number | null>(null);
+  const segment = useRef<{ start: number; end: number; loop: boolean } | null>(null);
   const wanted = useRef("");
 
   const [song, setSong] = useState<Song | null>(null);
@@ -41,10 +45,24 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const a = audioRef.current;
+    const keepInSegment = () => {
+      const s = segment.current;
+      if (!s || a.paused || a.currentTime < s.end) return;
+      if (s.loop) a.currentTime = s.start;
+      else a.pause();
+    };
     const onTime = () => {
       setTime(a.currentTime);
-      if (stopAt.current !== null && a.currentTime >= stopAt.current) a.pause();
+      keepInSegment();
     };
+    // El preview dura un poco menos de 30 s: al terminar, el bucle vuelve a empezar.
+    const onEnded = () => {
+      const s = segment.current;
+      if (!s?.loop) return;
+      a.currentTime = s.start;
+      void a.play().catch(() => {});
+    };
+    a.addEventListener("ended", onEnded);
     const onMeta = () => Number.isFinite(a.duration) && setDuration(a.duration);
     const onPlay = () => setPlaying(true);
     const onPause = () => setPlaying(false);
@@ -62,6 +80,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         target = data.slice(0, 8).reduce((s, v) => s + v, 0) / (8 * 255);
       }
       level.current += (target - level.current) * 0.2;
+      keepInSegment();
       frame = requestAnimationFrame(loop);
     };
     loop();
@@ -69,6 +88,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       cancelAnimationFrame(frame);
       a.pause();
       a.removeEventListener("timeupdate", onTime);
+      a.removeEventListener("ended", onEnded);
       a.removeEventListener("loadedmetadata", onMeta);
       a.removeEventListener("play", onPlay);
       a.removeEventListener("pause", onPause);
@@ -88,18 +108,19 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     void audioCtx.current.resume();
   };
 
-  const play = useCallback((next: Song, startAt = 0, stopAfter?: number) => {
+  const play = useCallback((next: Song, startAt = 0, stopAfter?: number, loop = false) => {
     const a = audioRef.current;
     ensureAnalyser();
     wanted.current = next.id;
-    stopAt.current = stopAfter ? startAt + stopAfter : null;
+    segment.current = stopAfter ? { start: startAt, end: startAt + stopAfter, loop } : null;
     setError("");
     setSong(next);
     setTime(startAt);
     a.src = `/api/songs/${next.id}/audio`;
     // El salto solo es fiable cuando el navegador ya conoce la duración.
     a.onloadedmetadata = () => {
-      if (startAt > 0) a.currentTime = startAt;
+      const from = segment.current?.start ?? startAt;
+      if (from > 0) a.currentTime = from;
     };
     a.play().catch(() => setError("No se pudo reproducir. Pulsa play o prueba otra canción."));
 
@@ -119,14 +140,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const toggle = useCallback(() => {
     const a = audioRef.current;
-    stopAt.current = null;
+    segment.current = null;
     if (a.paused) void a.play().catch(() => setError("No se pudo reproducir."));
     else a.pause();
   }, []);
 
   const seek = useCallback((t: number) => {
     const a = audioRef.current;
-    stopAt.current = null;
+    segment.current = null;
     a.currentTime = Math.max(0, Math.min(t, a.duration || 30));
     setTime(a.currentTime);
   }, []);
@@ -138,9 +159,18 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const stop = useCallback(() => audioRef.current.pause(), []);
 
+  const setSegment = useCallback((start: number, length: number) => {
+    const a = audioRef.current;
+    segment.current = { start, end: start + length, loop: true };
+    if (a.readyState > 0) a.currentTime = start;
+    if (a.paused) void a.play().catch(() => {});
+  }, []);
+
+  const position = useCallback(() => audioRef.current.currentTime, []);
+
   return (
     <Ctx.Provider
-      value={{ song, lyrics, lyricsState, playing, time, duration, offset, error, level, play, toggle, seek, setOffset, stop }}
+      value={{ song, lyrics, lyricsState, playing, time, duration, offset, error, level, play, toggle, seek, setOffset, stop, setSegment, position }}
     >
       {children}
     </Ctx.Provider>
