@@ -13,7 +13,8 @@ create table if not exists public.notes (
   highlighted_line    text,
   unlock_at           timestamptz,
   attachment_ids      text[] not null default '{}',
-  created_at          timestamptz not null default now()
+  created_at          timestamptz not null default now(),
+  event_date          date
 );
 
 alter table public.notes enable row level security;

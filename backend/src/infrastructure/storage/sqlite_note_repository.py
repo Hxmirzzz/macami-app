@@ -6,7 +6,7 @@ Todas las consultas son parametrizadas (sin concatenar SQL).
 import json
 import sqlite3
 import threading
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import List, Optional
 
@@ -25,7 +25,8 @@ CREATE TABLE IF NOT EXISTS notes (
     highlighted_line TEXT,
     unlock_at TEXT,
     attachment_ids TEXT NOT NULL DEFAULT '[]',
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    event_date TEXT
 )
 """
 
@@ -49,13 +50,14 @@ class SqliteNoteRepository(NoteRepository):
     def add(self, note: Note) -> None:
         with self._lock:
             self._conn.execute(
-                "INSERT INTO notes VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO notes VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     note.id, note.kind.value, note.title, note.body, note.author,
                     note.song_id, note.song_start_seconds, note.highlighted_line,
                     note.unlock_at.isoformat() if note.unlock_at else None,
                     json.dumps(list(note.attachment_ids)),
                     note.created_at.isoformat(),
+                    note.event_date.isoformat() if note.event_date else None,
                 ),
             )
             self._conn.commit()
@@ -100,4 +102,5 @@ class SqliteNoteRepository(NoteRepository):
             unlock_at=_dt(row["unlock_at"]),
             attachment_ids=tuple(json.loads(row["attachment_ids"])),
             created_at=_dt(row["created_at"]),
+            event_date=date.fromisoformat(row["event_date"]) if row["event_date"] else None,
         )

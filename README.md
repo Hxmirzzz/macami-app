@@ -2,7 +2,7 @@
 
 Reproductor de letras sincronizadas con dedicatorias privadas para parejas.
 Un mismo núcleo (arquitectura hexagonal) sirve a **dos interfaces**: la consola (CLI) y una
-**API HTTP** pensada para una web interactiva (React + Vite, próximamente).
+**API HTTP** que alimenta una web interactiva en 3D (React + Vite).
 
 > 🔒 **Este repositorio no contiene datos personales.** Cada pareja usa su propia instancia:
 > las notas e imágenes viven en *tu* almacenamiento (SQLite local o *tu* Supabase), nunca en
@@ -19,8 +19,42 @@ backend/            Python: dominio, casos de uso, adaptadores, CLI y API
     cli/              consola (como siempre)
     http/             API FastAPI
 docs/               esquema de Supabase y alineación con ISO 27001
-web/                (próximamente) frontend React + Vite + 3D
+web/                React + Vite + TypeScript + 3D (three.js) + Motion
 ```
+
+## Probar la web completa
+
+Necesitas Python 3.12 o 3.13 y Node 20 o superior. En Windows usa una carpeta de ruta corta.
+
+**1. API** (primera terminal):
+
+```bash
+cd backend
+python -m venv .venv
+.venv\Scriptsctivate          # en Mac/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env             # y escribe tu MACAMI_API_TOKEN
+python -m src.tools.seed_demo    # opcional: datos de ejemplo ficticios
+uvicorn src.interface_adapters.http.server:app --port 8000
+```
+
+**2. Web** (segunda terminal):
+
+```bash
+cd web
+npm install
+npm run dev
+```
+
+Abre `http://localhost:5173`, ve a **Ajustes** y pega tu clave.
+
+| Sección | Qué probar |
+|---|---|
+| Música | buscar, reproducir, arrastrar el vinilo, ajustar la letra |
+| Dedicatorias | crear con canción, línea y foto; abrir el sobre; responder; copiar enlace |
+| Historia | agregar momentos con fecha y recorrerlos |
+| Abrir cuando | carta libre y carta con fecha (cuenta regresiva) |
+| Juegos | quiz de 5 segundos, canción del día y estadísticas |
 
 ## Consola (igual que antes)
 
@@ -42,7 +76,7 @@ Documentación interactiva en `http://localhost:8000/docs`.
 
 | Endpoint | Acceso |
 |---|---|
-| `GET /api/songs/search?q=`, `/api/songs/chart`, `/api/songs/{id}`, `/api/songs/{id}/lyrics` | público |
+| `GET /api/songs/search?q=`, `/api/songs/chart`, `/api/songs/{id}`, `/api/songs/{id}/lyrics`, `/api/songs/{id}/audio` | público |
 | `POST/GET/DELETE /api/notes`, `POST/GET /api/media` | token Bearer (`MACAMI_API_TOKEN`) |
 
 ## Dónde guardar tus notas e imágenes

@@ -4,7 +4,7 @@ El contenido personal NUNCA vive en el código: solo en el almacenamiento
 que cada pareja configure (SQLite local, Supabase, etc.).
 """
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from enum import Enum
 from typing import Optional, Tuple
 
@@ -35,6 +35,7 @@ class Note:
     song_start_seconds: Optional[int] = None
     highlighted_line: Optional[str] = None
     unlock_at: Optional[datetime] = None
+    event_date: Optional[date] = None
     attachment_ids: Tuple[str, ...] = ()
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 

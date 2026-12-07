@@ -12,9 +12,11 @@ Seguridad:
 """
 import hmac
 from dataclasses import asdict
-from datetime import datetime
-from typing import List, Optional
+from datetime import date, datetime
+from typing import Callable, List, Optional
+from urllib.parse import urlparse
 
+import requests
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
@@ -29,6 +31,19 @@ from src.domain.services.media_policy import MAX_IMAGE_BYTES
 from src.infrastructure.config.storage_config import StorageConfig
 
 PREVIEW_SECONDS = 30
+MAX_AUDIO_BYTES = 3 * 1024 * 1024
+
+
+def download_preview(url: str) -> bytes:
+    """Solo descarga del CDN de Deezer (evita SSRF)."""
+    parsed = urlparse(url)
+    if parsed.scheme != "https" or not (parsed.hostname or "").endswith(".dzcdn.net"):
+        raise ValueError("Origen de audio no permitido")
+    r = requests.get(url, timeout=15, allow_redirects=False)
+    r.raise_for_status()
+    if r.status_code != 200 or len(r.content) > MAX_AUDIO_BYTES:
+        raise ValueError("Respuesta de audio inválida")
+    return r.content
 
 
 class NoteIn(BaseModel):
@@ -40,6 +55,7 @@ class NoteIn(BaseModel):
     song_start_seconds: Optional[int] = Field(default=None, ge=0, le=36000)
     highlighted_line: Optional[str] = Field(default=None, max_length=300)
     unlock_at: Optional[datetime] = None
+    event_date: Optional[date] = None
     attachment_ids: List[str] = Field(default_factory=list, max_length=10)
 
 
@@ -52,6 +68,7 @@ def _note_json(view: NoteView) -> dict:
         "highlighted_line": n.highlighted_line,
         "unlock_at": n.unlock_at.isoformat() if n.unlock_at else None,
         "attachment_ids": list(n.attachment_ids),
+        "event_date": n.event_date.isoformat() if n.event_date else None,
         "created_at": n.created_at.isoformat(),
         "locked": view.locked,
     }
@@ -62,6 +79,7 @@ def create_app(
     lyrics: Optional[LyricRepository] = None,
     notes_uc: Optional[ManageNotesUseCase] = None,
     config: Optional[StorageConfig] = None,
+    fetch_audio: Callable[[str], bytes] = download_preview,
 ) -> FastAPI:
     config = config or StorageConfig.from_env()
 
@@ -128,6 +146,18 @@ def create_app(
             raise HTTPException(404, "Canción no encontrada")
         return asdict(song)
 
+    @app.get("/api/songs/{song_id}/audio")
+    def get_audio(song_id: str):
+        """Proxy del preview: la URL de Deezer caduca y se pide fresca cada vez."""
+        song = songs.get_by_id(song_id)
+        if not song or not song.preview_url:
+            raise HTTPException(404, "Preview no disponible")
+        try:
+            data = fetch_audio(song.preview_url)
+        except (requests.RequestException, ValueError):
+            raise HTTPException(502, "No se pudo obtener el audio")
+        return Response(content=data, media_type="audio/mpeg")
+
     @app.get("/api/songs/{song_id}/lyrics")
     def get_lyrics(song_id: str, estimate: bool = False,
                    preview_seconds: int = Query(PREVIEW_SECONDS, ge=1, le=600)):
@@ -160,6 +190,7 @@ def create_app(
                 song_start_seconds=payload.song_start_seconds,
                 highlighted_line=payload.highlighted_line,
                 unlock_at=payload.unlock_at,
+                event_date=payload.event_date,
                 attachment_ids=tuple(payload.attachment_ids),
             )
         except ValueError as exc:

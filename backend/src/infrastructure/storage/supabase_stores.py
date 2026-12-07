@@ -5,7 +5,7 @@ jamás debe llegar al navegador ni al repositorio.
 El esquema SQL está en docs/supabase/schema.sql (RLS activado).
 """
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import List, Optional, Tuple
 
 import requests
@@ -75,6 +75,7 @@ class SupabaseNoteRepository(_SupabaseBase, NoteRepository):
             "unlock_at": n.unlock_at.isoformat() if n.unlock_at else None,
             "attachment_ids": list(n.attachment_ids),
             "created_at": n.created_at.isoformat(),
+            "event_date": n.event_date.isoformat() if n.event_date else None,
         }
 
     @staticmethod
@@ -90,6 +91,7 @@ class SupabaseNoteRepository(_SupabaseBase, NoteRepository):
             unlock_at=dt(row.get("unlock_at")),
             attachment_ids=tuple(row.get("attachment_ids") or ()),
             created_at=dt(row["created_at"]),
+            event_date=date.fromisoformat(row["event_date"]) if row.get("event_date") else None,
         )
 
 

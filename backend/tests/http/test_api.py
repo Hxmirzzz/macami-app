@@ -13,7 +13,7 @@ from src.domain.repositories.song_repository import SongRepository  # noqa: E402
 from src.infrastructure.config.storage_config import StorageConfig  # noqa: E402
 from src.infrastructure.storage.local_media_storage import LocalMediaStorage  # noqa: E402
 from src.infrastructure.storage.sqlite_note_repository import SqliteNoteRepository  # noqa: E402
-from src.interface_adapters.http.app import create_app  # noqa: E402
+from src.interface_adapters.http.app import create_app, download_preview  # noqa: E402
 
 TOKEN = "token-de-prueba"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
@@ -125,3 +125,23 @@ def test_deleting_note_removes_its_images(tmp_path):
         "kind": "moment", "title": "Foto", "attachment_ids": [asset_id]}).json()
     c.delete(f"/api/notes/{note['id']}", headers=AUTH)
     assert c.get(f"/api/media/{asset_id}", headers=AUTH).status_code == 404
+
+
+def test_audio_proxy_and_event_date(tmp_path):
+    uc = ManageNotesUseCase(SqliteNoteRepository(tmp_path / "t.db"),
+                            LocalMediaStorage(tmp_path / "up"))
+    c = TestClient(create_app(FakeSongs(), FakeLyrics(), uc,
+                              StorageConfig(api_token=TOKEN),
+                              fetch_audio=lambda url: b"ID3audio"))
+    assert c.get("/api/songs/1/audio").content == b"ID3audio"
+    assert c.get("/api/songs/2/audio").status_code == 404
+    note = c.post("/api/notes", headers=AUTH, json={
+        "kind": "moment", "title": "Dia", "event_date": "2025-02-14"}).json()
+    assert c.get(f"/api/notes/{note['id']}", headers=AUTH).json()["event_date"] == "2025-02-14"
+
+
+@pytest.mark.parametrize("url", ["http://cdn.dzcdn.net/a.mp3", "https://example.com/a.mp3",
+                                 "https://dzcdn.net.example.com/a.mp3"])
+def test_audio_download_rejects_foreign_hosts(url):
+    with pytest.raises(ValueError):
+        download_preview(url)
