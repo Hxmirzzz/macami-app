@@ -6,7 +6,7 @@ pygame>=2.5.0
 
 # HTTP API
 fastapi>=0.110.0
-uvicorn>=0.29.0
+uvicorn>=0.55.0
 
 # Almacenamiento privado
 pillow>=10.0.0
