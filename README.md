@@ -31,7 +31,7 @@ Necesitas Python 3.12 o 3.13 y Node 20 o superior. En Windows usa una carpeta de
 ```bash
 cd backend
 python -m venv .venv
-.venvScriptsctivate          # en Mac/Linux: source .venv/bin/activate
+.venv\Scripts\activate          # en Mac/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env             # y escribe tu MACAMI_API_TOKEN
 python -m src.tools.seed_demo    # opcional: datos de ejemplo ficticios
