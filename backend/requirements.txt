@@ -10,6 +10,7 @@ uvicorn>=0.29.0
 
 # Almacenamiento privado
 pillow>=10.0.0
+pywebpush>=2.0.0
 python-dotenv>=1.0.0
 
 # Development / Testing

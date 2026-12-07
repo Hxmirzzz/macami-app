@@ -13,7 +13,7 @@ Estado: ✅ implementado · 🟡 parcial · ⏳ planificado
 | A.5.15 / A.8.3 Control de acceso | Dos roles: admin (escribe) y espectador (solo lee), verificados en el servidor; sin claves configuradas la parte privada queda desactivada | ✅ |
 | A.8.5 Autenticación segura | Contraseñas de mínimo 8 caracteres (la de la pareja guardada como hash scrypt), invitación de un solo uso que caduca en 7 días, comparación en tiempo constante, sesiones firmadas (HMAC) con caducidad de 30 días y bloqueo tras 5 intentos. Sin segundo factor | 🟡 |
 | A.8.24 Uso de criptografía | HTTPS en el despliegue; cifrado en reposo del proveedor (Supabase). Bucket privado con URLs firmadas de 5 min | 🟡 |
-| A.8.12 Prevención de fuga de datos | Imágenes re-codificadas sin EXIF (GPS, cámara, fecha); cartas bloqueadas no devuelven su contenido; `Cache-Control: no-store` | ✅ |
+| A.8.12 Prevención de fuga de datos | Imágenes re-codificadas sin EXIF (GPS, cámara, fecha); cartas bloqueadas no devuelven su contenido; avisos genéricos y cifrados, solo a servicios de push conocidos; `Cache-Control: no-store` | ✅ |
 | A.8.28 Codificación segura | Consultas SQL parametrizadas; validación de imágenes por *magic bytes*, límite de 5 MB; nombres de archivo por UUID (sin path traversal); límites de longitud en la API | ✅ |
 | A.8.8 Gestión de vulnerabilidades técnicas | Dependabot semanal | ✅ |
 | A.5.34 Privacidad de datos personales | Sin analítica ni rastreadores; datos solo en la instancia de cada pareja | ✅ |

@@ -21,7 +21,7 @@ from typing import Callable, List, Optional
 from urllib.parse import urlparse
 
 import requests
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -29,6 +29,7 @@ from pydantic import BaseModel, Field
 
 from src.application.use_cases.manage_accounts import ManageAccountsUseCase, normalize_name
 from src.application.use_cases.manage_notes import ManageNotesUseCase, NoteView
+from src.application.use_cases.manage_notifications import ManageNotificationsUseCase
 from src.domain.entities.note import NoteKind
 from src.domain.entities.song import Lyrics
 from src.domain.repositories.lyric_repository import LyricRepository
@@ -38,6 +39,7 @@ from src.domain.services.lyrics_sync_service import LyricsSyncService
 from src.domain.services.media_policy import MAX_IMAGE_BYTES
 from src.infrastructure.api.youtube_client import YouTubeClient, YouTubeUnavailable
 from src.infrastructure.config.storage_config import StorageConfig
+from src.infrastructure.push.webpush_sender import generate_keys, send_push
 from src.infrastructure.storage.supabase_stores import explain_error
 from src.infrastructure.security.auth import ADMIN, VIEWER, AuthService, RateLimiter
 
@@ -116,6 +118,20 @@ class RegisterIn(InviteIn):
     about: str = Field(default="", max_length=500)
 
 
+class PushKeys(BaseModel):
+    p256dh: str = Field(min_length=1, max_length=200)
+    auth: str = Field(min_length=1, max_length=100)
+
+
+class PushSubscriptionIn(BaseModel):
+    endpoint: str = Field(min_length=1, max_length=1000)
+    keys: PushKeys
+
+
+class PushEndpointIn(BaseModel):
+    endpoint: str = Field(min_length=1, max_length=1000)
+
+
 class NoteIn(BaseModel):
     kind: NoteKind
     title: str = Field(min_length=1, max_length=120)
@@ -156,6 +172,7 @@ def create_app(
     fetch_audio: Callable[[str], bytes] = download_preview,
     state: Optional[StateRepository] = None,
     youtube: Optional[YouTubeClient] = None,
+    push_sender: Callable[[dict, dict, str], bool] = send_push,
 ) -> FastAPI:
     config = config or StorageConfig.from_env()
 
@@ -180,6 +197,8 @@ def create_app(
 
     if youtube is None and config.youtube_api_key:
         youtube = YouTubeClient(config.youtube_api_key)
+
+    notifications = ManageNotificationsUseCase(state, push_sender, generate_keys)
 
     sync = LyricsSyncService()
     production = bool(config.web_dir)
@@ -210,7 +229,7 @@ def create_app(
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         if request.url.path.startswith(("/api/notes", "/api/media", "/api/auth", "/api/invites",
-                                        "/api/register", "/api/profile")):
+                                        "/api/register", "/api/profile", "/api/push")):
             response.headers["Cache-Control"] = "no-store"
         return response
 
@@ -277,6 +296,41 @@ def create_app(
         except YouTubeUnavailable as exc:
             raise HTTPException(502, str(exc))
 
+    # ---------- Avisos al celular ----------
+
+    @app.get("/api/push/key", dependencies=[Depends(require_user)])
+    def push_key():
+        return {"publicKey": notifications.public_key()}
+
+    @app.post("/api/push/subscribe", status_code=204)
+    def push_subscribe(payload: PushSubscriptionIn, role: str = Depends(require_user)):
+        if role != VIEWER:
+            raise HTTPException(403, "Los avisos son para tu pareja")
+        try:
+            notifications.subscribe(payload.endpoint, payload.keys.p256dh, payload.keys.auth)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc))
+        return Response(status_code=204)
+
+    @app.post("/api/push/unsubscribe", status_code=204, dependencies=[Depends(require_user)])
+    def push_unsubscribe(payload: PushEndpointIn):
+        notifications.unsubscribe(payload.endpoint)
+        return Response(status_code=204)
+
+    @app.get("/api/push/status", dependencies=[Depends(require_admin)])
+    def push_status():
+        return {"devices": notifications.count()}
+
+    @app.post("/api/push/test", dependencies=[Depends(require_admin)])
+    def push_test():
+        return {"sent": notifications.notify("Aviso de prueba: tienes algo especial 💗")}
+
+    def announce(kind: NoteKind) -> None:
+        try:
+            notifications.notify_new_note(kind)
+        except Exception:  # un aviso fallido nunca impide guardar la carta
+            logger.warning("No se pudo avisar de una nota nueva")
+
     # ---------- Invitación y registro de la pareja ----------
 
     @app.post("/api/invites", status_code=201, dependencies=[Depends(require_admin)])
@@ -295,6 +349,7 @@ def create_app(
     def register(payload: RegisterIn, client: str = Depends(throttle)):
         try:
             profile = accounts.register(**payload.model_dump())
+            notifications.forget_all()  # cuenta nueva: sin dispositivos anteriores
         except PermissionError as exc:
             failed(client)
             raise HTTPException(403, str(exc))
@@ -310,6 +365,7 @@ def create_app(
     @app.delete("/api/partner", status_code=204, dependencies=[Depends(require_admin)])
     def remove_partner():
         accounts.remove_partner()
+        notifications.forget_all()
         return Response(status_code=204)
 
     # ---------- Público (metadatos de canciones) ----------
@@ -384,11 +440,12 @@ def create_app(
         return data
 
     @app.post("/api/notes", status_code=201, dependencies=[Depends(require_admin)])
-    def create_note(payload: NoteIn):
+    def create_note(payload: NoteIn, tasks: BackgroundTasks):
         try:
             note = notes_uc.create_note(**note_fields(payload))
         except ValueError as exc:
             raise HTTPException(422, str(exc))
+        tasks.add_task(announce, note.kind)
         return _note_json(NoteView(note=note, locked=note.is_locked()))
 
     @app.put("/api/notes/{note_id}", dependencies=[Depends(require_admin)])

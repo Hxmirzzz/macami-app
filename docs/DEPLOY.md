@@ -53,6 +53,16 @@ La app usa el reproductor oficial de YouTube, sujeto a las
 > **Si ya la tenías publicada:** vuelve a ejecutar `supabase/schema.sql` para crear la
 > tabla de cuentas. Es seguro repetirlo.
 
+## Avisos al celular
+
+No hay que configurar nada: las claves se generan solas la primera vez.
+
+1. Tu pareja instala la app y, en Inicio, toca **Activar avisos**.
+2. En tu cuenta verás cuántos dispositivos reciben y puedes **Enviar aviso de prueba**.
+
+En iPhone requiere iOS 16.4 o superior y la app agregada a la pantalla de inicio.
+Los avisos no muestran el contenido de las cartas.
+
 ## Límites del plan gratuito (revísalos, pueden cambiar)
 
 - Render apaga el servicio tras 15 minutos sin visitas. La primera apertura tarda cerca de un minuto.

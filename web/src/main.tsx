@@ -5,6 +5,7 @@ import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { getSession, saveSession, SESSION_EXPIRED, type Kind, type Note, type Session } from "./api";
+import { disableNotifications } from "./notifications";
 import { PlayerProvider, usePlayer } from "./player";
 import "./styles.css";
 import { AppContext, NoteComposer, Sheet, type Tab } from "./ui";
@@ -188,8 +189,11 @@ function Root() {
     );
   }
 
+  // Primero se da de baja este dispositivo (necesita la sesión) y luego se sale.
+  const logout = () => void disableNotifications().catch(() => {}).finally(() => change(null));
+
   return session ? (
-    <App session={session} logout={() => change(null)} />
+    <App session={session} logout={logout} />
   ) : (
     <Login onLogin={change} notice={notice} />
   );

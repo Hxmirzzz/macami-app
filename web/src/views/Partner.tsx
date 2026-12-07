@@ -1,6 +1,7 @@
 import { Cake, Copy, Heart, Send, UserPlus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, type Partner } from "../api";
+import { NotificationStatus } from "../notifications";
 import { useApp } from "../ui";
 
 export function usePartner() {
@@ -81,6 +82,7 @@ export function PartnerPanel() {
       {partner ? (
         <>
           <p className="muted">Ya creó su cuenta.</p>
+          <NotificationStatus />
           {partner.birthday && <p>Cumpleaños: {partner.birthday}</p>}
           {partner.anniversary && <p>Aniversario: {partner.anniversary}</p>}
           {partner.about && <p className="message">{partner.about}</p>}

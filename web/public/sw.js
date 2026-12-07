@@ -29,3 +29,33 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(fetch(request).then(save).catch(() => caches.match(request)));
   }
 });
+
+// ---------- Avisos ----------
+self.addEventListener("push", (event) => {
+  let data = {};
+  try {
+    data = event.data.json();
+  } catch {
+    // aviso sin contenido: se muestra el texto por defecto
+  }
+  event.waitUntil(
+    self.registration.showNotification(data.title || "Macami ♥", {
+      body: data.body || "Tienes algo nuevo",
+      icon: "/icon-192.png",
+      badge: "/icon-192.png",
+      tag: "macami-nuevo",
+      renotify: true,
+      data: { url: data.url || "/" },
+    }),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
+      const open = windows.find((w) => new URL(w.url).origin === self.location.origin);
+      return open ? open.focus() : self.clients.openWindow(event.notification.data.url);
+    }),
+  );
+});

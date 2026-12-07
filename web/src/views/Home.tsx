@@ -1,6 +1,7 @@
 import { CalendarHeart, ChevronRight, Lock, Mail, Music, Settings2, UserPlus } from "lucide-react";
 import { motion } from "motion/react";
 import { InstallCard } from "../install";
+import { NotificationsCard } from "../notifications";
 import { Heart3D } from "../Scene";
 import { Header, Problem, useApp, useNotes, useSeen } from "../ui";
 import { Dates, usePartner } from "./Partner";
@@ -69,6 +70,8 @@ export function Home() {
       )}
 
       {partner && <Dates partner={partner} />}
+
+      {!isAdmin && <NotificationsCard dismissable />}
 
       <InstallCard dismissable />
 

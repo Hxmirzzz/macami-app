@@ -435,3 +435,85 @@ def test_youtube_errors_are_explained(tmp_path, status, text, expected):
 def test_youtube_search_without_key(tmp_path):
     c, auth = app_with_youtube(tmp_path, None)
     assert c.get("/api/youtube/search", params={"q": "x"}, headers=auth).status_code == 501
+
+
+DEVICE = {"endpoint": "https://fcm.googleapis.com/fcm/send/abc",
+          "keys": {"p256dh": "clave", "auth": "auth"}}
+
+
+def app_with_push(tmp_path, result=True):
+    sent = []
+
+    def sender(device, payload, private):
+        sent.append((device["endpoint"], payload, private))
+        return result
+
+    uc = ManageNotesUseCase(SqliteNoteRepository(tmp_path / "t.db"),
+                            LocalMediaStorage(tmp_path / "up"))
+    c = TestClient(create_app(FakeSongs(), FakeLyrics(), uc, CONFIG,
+                              state=MemoryState(), push_sender=sender))
+    AUTH.update(bearer(c, ADMIN_PWD))
+    return c, sent
+
+
+def test_new_note_notifies_partner_without_leaking_content(tmp_path):
+    c, sent = app_with_push(tmp_path)
+    her = partner(c)
+    assert c.post("/api/push/subscribe", headers=her, json=DEVICE).status_code == 204
+    assert c.get("/api/push/status", headers=AUTH).json() == {"devices": 1}
+    note = c.post("/api/notes", headers=AUTH, json={
+        "kind": "dedication", "title": "Titulo secreto", "body": "mensaje secreto"}).json()
+    assert len(sent) == 1
+    assert "secreto" not in str(sent[0][1])
+    c.put(f"/api/notes/{note['id']}", headers=AUTH, json={"kind": "dedication", "title": "Otro"})
+    assert len(sent) == 1  # editar no vuelve a avisar
+
+
+def test_push_permissions_and_endpoint_validation(tmp_path):
+    c, _ = app_with_push(tmp_path)
+    her = partner(c)
+    assert c.post("/api/push/subscribe", headers=AUTH, json=DEVICE).status_code == 403
+    assert c.get("/api/push/status", headers=her).status_code == 403
+    assert c.post("/api/push/test", headers=her).status_code == 403
+    for url in ("https://example.com/x", "http://fcm.googleapis.com/x",
+                "https://fcm.googleapis.com.evil.test/x", "https://127.0.0.1/x"):
+        bad = {**DEVICE, "endpoint": url}
+        assert c.post("/api/push/subscribe", headers=her, json=bad).status_code == 422
+
+
+def test_dead_devices_and_removed_account_are_forgotten(tmp_path):
+    c, _ = app_with_push(tmp_path, result=False)
+    her = partner(c)
+    c.post("/api/push/subscribe", headers=her, json=DEVICE)
+    assert c.post("/api/push/test", headers=AUTH).json() == {"sent": 0}
+    assert c.get("/api/push/status", headers=AUTH).json() == {"devices": 0}
+    c.post("/api/push/subscribe", headers=her, json=DEVICE)
+    c.delete("/api/partner", headers=AUTH)
+    assert c.get("/api/push/status", headers=AUTH).json() == {"devices": 0}
+
+
+def test_real_webpush_encrypts_and_signs():
+    pytest.importorskip("pywebpush")
+    from src.infrastructure.push.webpush_sender import generate_keys, send_push
+
+    private, public = generate_keys()
+    _, device_key = generate_keys()  # clave pública del "navegador"
+    calls = []
+
+    class Response:
+        status_code, text, headers, reason = 201, "", {}, "ok"
+
+    class Session:
+        def post(self, url, data=None, headers=None, **kwargs):
+            calls.append((url, data, headers))
+            return Response()
+
+    device = {"endpoint": "https://fcm.googleapis.com/fcm/send/abc",
+              "keys": {"p256dh": device_key, "auth": "MDEyMzQ1Njc4OWFiY2RlZg"}}
+    assert send_push(device, {"body": "hola"}, private, session=Session())
+    url, data, headers = calls[0]
+    assert b"hola" not in data  # va cifrado de extremo a extremo
+    assert public in str(headers) and private not in str(headers)
+
+    Response.status_code = 410
+    assert send_push(device, {"body": "hola"}, private, session=Session()) is False
