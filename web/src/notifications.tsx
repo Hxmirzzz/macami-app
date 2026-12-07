@@ -49,11 +49,17 @@ export function NotificationsCard({ dismissable = false }: { dismissable?: boole
   useEffect(() => {
     if (!supported()) return setState("off");
     if (Notification.permission === "denied") return setState("denied");
-    void currentSubscription().then((s) => {
-      setState(s ? "on" : "off");
-      // Refresca el registro en el servidor (p. ej. tras reinstalar la cuenta).
-      if (s) void api.pushSubscribe(s.toJSON()).catch(() => {});
-    });
+    void currentSubscription()
+      .then(async (s) => {
+        if (!s) return setState("off");
+        // Solo cuenta como activado si el servidor lo registra.
+        await api.pushSubscribe(s.toJSON());
+        setState("on");
+      })
+      .catch((e: Error) => {
+        setState("off");
+        setStatus(`No quedó registrado: ${e.message}`);
+      });
   }, []);
 
   if (hidden || state === "loading" || (dismissable && state === "on")) return null;

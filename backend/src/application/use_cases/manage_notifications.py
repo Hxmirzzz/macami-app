@@ -17,6 +17,7 @@ MAX_DEVICES = 5
 # aceptan los servicios de avisos conocidos (evita SSRF).
 PUSH_HOSTS = (
     "fcm.googleapis.com",                  # Chrome / Android
+    "google.com",                          # Chrome / Android (p. ej. jmt17.google.com)
     "push.apple.com",                      # Safari / iPhone
     "push.services.mozilla.com",           # Firefox
     "notify.windows.com",                  # Edge
@@ -34,7 +35,7 @@ Sender = Callable[[dict, dict, str], bool]
 
 def service_name(endpoint: str) -> str:
     host = urlparse(endpoint).hostname or ""
-    for suffix, name in (("googleapis.com", "Google"), ("apple.com", "Apple"),
+    for suffix, name in (("googleapis.com", "Google"), ("google.com", "Google"), ("apple.com", "Apple"),
                          ("mozilla.com", "Firefox"), ("windows.com", "Windows")):
         if host.endswith(suffix):
             return name

@@ -523,6 +523,18 @@ def test_real_webpush_encrypts_and_signs():
     assert send_push(device, {"body": "hola"}, private, session=Session()) is False
 
 
+@pytest.mark.parametrize("url,allowed", [
+    ("https://fcm.googleapis.com/fcm/send/a", True),
+    ("https://jmt17.google.com/fcm/send/a", True),
+    ("https://web.push.apple.com/a", True),
+    ("https://google.com.evil.test/a", False),
+    ("https://evilgoogle.com/a", False),
+])
+def test_known_push_services(url, allowed):
+    from src.application.use_cases.manage_notifications import is_push_endpoint
+    assert is_push_endpoint(url) is allowed
+
+
 def test_push_test_reports_the_service_error(tmp_path):
     class Rejected(Exception):
         class response:
