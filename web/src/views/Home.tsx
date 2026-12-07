@@ -1,8 +1,9 @@
-import { CalendarHeart, ChevronRight, Lock, Mail, Music, Settings2 } from "lucide-react";
+import { CalendarHeart, ChevronRight, Lock, Mail, Music, Settings2, UserPlus } from "lucide-react";
 import { motion } from "motion/react";
 import { InstallCard } from "../install";
 import { Heart3D } from "../Scene";
 import { Header, Problem, useApp, useNotes, useSeen } from "../ui";
+import { Dates, usePartner } from "./Partner";
 
 const greeting = () => {
   const h = new Date().getHours();
@@ -12,6 +13,7 @@ const greeting = () => {
 export function Home() {
   const { go, compose, openSettings, isAdmin } = useApp();
   const { isNew } = useSeen();
+  const { partner, loaded } = usePartner();
   const { notes, error } = useNotes();
   const dedications = notes.filter((n) => n.kind === "dedication");
   const fresh = notes.filter(isNew).length;
@@ -23,7 +25,7 @@ export function Home() {
   return (
     <>
       <Header
-        eyebrow={greeting()}
+        eyebrow={!isAdmin && partner ? `${greeting()}, ${partner.name.split(" ")[0]}` : greeting()}
         title="Macami"
         action={
           <button className="icon-btn" onClick={openSettings} aria-label="Tu cuenta">
@@ -52,6 +54,21 @@ export function Home() {
       </section>
 
       {error && <Problem message={error} />}
+
+      {isAdmin && loaded && !partner && (
+        <button className="card row" style={{ textAlign: "left" }} onClick={openSettings}>
+          <span className="badge small">
+            <UserPlus size={19} />
+          </span>
+          <span className="grow">
+            <strong style={{ display: "block" }}>Invita a tu pareja</strong>
+            <small>Envíale su enlace para que cree la cuenta.</small>
+          </span>
+          <ChevronRight size={20} />
+        </button>
+      )}
+
+      {partner && <Dates partner={partner} />}
 
       <InstallCard dismissable />
 

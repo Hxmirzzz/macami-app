@@ -24,7 +24,7 @@ class StorageConfig:
     supabase_service_key: str = ""
     supabase_bucket: str = "macami-media"
     admin_password: str = ""               # tu clave: crear, editar y borrar
-    viewer_password: str = ""              # la clave de tu pareja: solo ver
+    admin_user: str = "admin"              # tu usuario
     session_secret: str = ""               # firma de sesiones
     cors_origins: Tuple[str, ...] = ("http://localhost:5173",)
     web_dir: str = ""                      # web compilada a servir (producción)
@@ -40,7 +40,7 @@ class StorageConfig:
             supabase_service_key=os.environ.get("SUPABASE_SERVICE_KEY", ""),
             supabase_bucket=os.environ.get("SUPABASE_BUCKET", "macami-media"),
             admin_password=os.environ.get("MACAMI_ADMIN_PASSWORD", ""),
-            viewer_password=os.environ.get("MACAMI_VIEWER_PASSWORD", ""),
+            admin_user=os.environ.get("MACAMI_ADMIN_USER", "admin"),
             session_secret=os.environ.get("MACAMI_SESSION_SECRET", ""),
             web_dir=os.environ.get("MACAMI_WEB_DIR", ""),
             cors_origins=tuple(o.strip() for o in origins.split(",") if o.strip()),

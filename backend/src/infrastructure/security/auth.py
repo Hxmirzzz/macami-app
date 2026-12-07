@@ -1,11 +1,10 @@
 """
-Login con dos roles, sin servicios externos:
-- admin: crea, edita y borra.
-- viewer: solo ve.
+Sesiones con dos roles, sin servicios externos:
+- admin: usuario por defecto, con la contraseña de MACAMI_ADMIN_PASSWORD.
+- viewer: la pareja, que crea su cuenta con una invitación.
 
-Cada rol tiene su clave (variables de entorno). Al entrar se entrega un token
-firmado (HMAC-SHA256) con caducidad. La firma depende de la clave del rol, así
-que cambiar una clave cierra las sesiones de ese rol.
+El token va firmado (HMAC-SHA256) y caduca. La firma depende de la contraseña
+de cada rol, así que cambiarla cierra sus sesiones.
 """
 import base64
 import hashlib
@@ -30,48 +29,49 @@ def _unb64(text: str) -> bytes:
 
 
 class AuthService:
-    def __init__(self, admin_password: str, viewer_password: str, secret: str = "",
+    def __init__(self, admin_password: str, secret: str = "", admin_user: str = "admin",
                  clock: Callable[[], float] = time.time):
-        self._passwords: Dict[str, str] = {
-            role: pwd for role, pwd in ((ADMIN, admin_password), (VIEWER, viewer_password))
-            if len(pwd) >= MIN_PASSWORD
-        }
-        if admin_password and admin_password == viewer_password:
-            self._passwords = {}  # claves iguales: ella entraría como admin
+        self._admin_password = admin_password
+        self.admin_user = admin_user
         # Sin secreto configurado, las sesiones se pierden al reiniciar.
         self._secret = (secret or secrets.token_hex(32)).encode()
         self._clock = clock
 
     @property
     def enabled(self) -> bool:
-        return ADMIN in self._passwords
+        return len(self._admin_password) >= MIN_PASSWORD
 
-    def login(self, password: str) -> Optional[Dict[str, str]]:
-        found = None
-        for role, expected in self._passwords.items():
-            if hmac.compare_digest(password.encode(), expected.encode()):
-                found = role
-        if not found:
-            return None
+    def check_admin(self, password: str) -> bool:
+        return self.enabled and hmac.compare_digest(
+            password.encode(), self._admin_password.encode())
+
+    def issue(self, role: str, key_material: Optional[str] = None) -> str:
         payload = _b64(json.dumps(
-            {"role": found, "exp": int(self._clock()) + SESSION_SECONDS}).encode())
-        return {"token": f"{payload}.{self._sign(payload, found)}", "role": found}
+            {"role": role, "exp": int(self._clock()) + SESSION_SECONDS}).encode())
+        return f"{payload}.{self._sign(payload, self._material(role, key_material))}"
 
-    def role_of(self, token: str) -> Optional[str]:
+    def role_of(self, token: str,
+                viewer_material: Callable[[], Optional[str]] = lambda: None) -> Optional[str]:
         try:
             payload, signature = token.split(".")
             data = json.loads(_unb64(payload))
             role, expires = data["role"], data["exp"]
-            if role not in self._passwords:
+            if role not in (ADMIN, VIEWER) or self._clock() >= expires:
                 return None
-            if not hmac.compare_digest(signature.encode(), self._sign(payload, role).encode()):
+            material = self._material(role, viewer_material() if role == VIEWER else None)
+            if not material:
                 return None
-            return role if self._clock() < expires else None
+            if not hmac.compare_digest(signature.encode(), self._sign(payload, material).encode()):
+                return None
+            return role
         except (ValueError, KeyError, TypeError):
             return None
 
-    def _sign(self, payload: str, role: str) -> str:
-        key = hmac.new(self._secret, self._passwords[role].encode(), hashlib.sha256).digest()
+    def _material(self, role: str, viewer: Optional[str]) -> Optional[str]:
+        return self._admin_password if role == ADMIN else viewer
+
+    def _sign(self, payload: str, material: str) -> str:
+        key = hmac.new(self._secret, material.encode(), hashlib.sha256).digest()
         return _b64(hmac.new(key, payload.encode(), hashlib.sha256).digest())
 
 

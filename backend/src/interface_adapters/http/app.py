@@ -24,15 +24,17 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from src.application.use_cases.manage_accounts import ManageAccountsUseCase, normalize_name
 from src.application.use_cases.manage_notes import ManageNotesUseCase, NoteView
 from src.domain.entities.note import NoteKind
 from src.domain.entities.song import Lyrics
 from src.domain.repositories.lyric_repository import LyricRepository
 from src.domain.repositories.song_repository import SongRepository
+from src.domain.repositories.state_repository import StateRepository
 from src.domain.services.lyrics_sync_service import LyricsSyncService
 from src.domain.services.media_policy import MAX_IMAGE_BYTES
 from src.infrastructure.config.storage_config import StorageConfig
-from src.infrastructure.security.auth import ADMIN, AuthService, RateLimiter
+from src.infrastructure.security.auth import ADMIN, VIEWER, AuthService, RateLimiter
 
 PREVIEW_SECONDS = 30
 MAX_AUDIO_BYTES = 3 * 1024 * 1024
@@ -62,7 +64,20 @@ def download_preview(url: str) -> bytes:
 
 
 class LoginIn(BaseModel):
+    username: str = Field(min_length=1, max_length=60)
     password: str = Field(min_length=1, max_length=200)
+
+
+class InviteIn(BaseModel):
+    token: str = Field(min_length=1, max_length=100)
+
+
+class RegisterIn(InviteIn):
+    name: str = Field(min_length=1, max_length=60)
+    password: str = Field(min_length=8, max_length=200)
+    birthday: Optional[date] = None
+    anniversary: Optional[date] = None
+    about: str = Field(default="", max_length=500)
 
 
 class NoteIn(BaseModel):
@@ -99,6 +114,7 @@ def create_app(
     notes_uc: Optional[ManageNotesUseCase] = None,
     config: Optional[StorageConfig] = None,
     fetch_audio: Callable[[str], bytes] = download_preview,
+    state: Optional[StateRepository] = None,
 ) -> FastAPI:
     config = config or StorageConfig.from_env()
 
@@ -115,6 +131,11 @@ def create_app(
         from src.infrastructure.storage.image_sanitizer import sanitize_image
         note_repo, media = build_storage(config)
         notes_uc = ManageNotesUseCase(note_repo, media, sanitizer=sanitize_image)
+
+    if state is None:
+        from src.infrastructure.storage.factory import build_state
+        state = build_state(config)
+    accounts = ManageAccountsUseCase(state, reserved_name=config.admin_user)
 
     sync = LyricsSyncService()
     production = bool(config.web_dir)
@@ -144,20 +165,29 @@ def create_app(
             response.headers["Strict-Transport-Security"] = "max-age=31536000"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
-        if request.url.path.startswith(("/api/notes", "/api/media", "/api/auth")):
+        if request.url.path.startswith(("/api/notes", "/api/media", "/api/auth", "/api/invites",
+                                        "/api/register", "/api/profile")):
             response.headers["Cache-Control"] = "no-store"
         return response
 
-    auth = AuthService(config.admin_password, config.viewer_password, config.session_secret)
+    auth = AuthService(config.admin_password, config.session_secret, config.admin_user)
     limiter = RateLimiter(5, 900)
     # Tope global: protege aunque alguien falsee su dirección de origen.
     all_failures = RateLimiter(30, 900)
+    not_configured = "En el servidor falta MACAMI_ADMIN_PASSWORD (mínimo 8 caracteres)"
+
+    @app.exception_handler(requests.RequestException)
+    async def storage_unavailable(request: Request, exc: requests.RequestException):
+        return JSONResponse(
+            {"detail": "No se pudo acceder a la base de datos. Revisa que schema.sql esté aplicado."},
+            status_code=503)
 
     def require_user(request: Request) -> str:
         if not auth.enabled:
-            raise HTTPException(503, "Falta configurar las claves de acceso en el servidor")
+            raise HTTPException(503, not_configured)
         header = request.headers.get("Authorization", "")
-        role = auth.role_of(header[7:]) if header.startswith("Bearer ") else None
+        role = (auth.role_of(header[7:], accounts.password_fingerprint)
+                if header.startswith("Bearer ") else None)
         if not role:
             raise HTTPException(401, "Inicia sesión de nuevo")
         return role
@@ -167,20 +197,64 @@ def create_app(
             raise HTTPException(403, "Solo quien administra puede hacer esto")
         return role
 
-    @app.post("/api/auth/login")
-    def login(payload: LoginIn, request: Request):
+    def throttle(request: Request) -> str:
         if not auth.enabled:
-            raise HTTPException(503, "Falta configurar las claves de acceso en el servidor")
+            raise HTTPException(503, not_configured)
         client = request.client.host if request.client else "desconocido"
         if limiter.blocked(client) or all_failures.blocked("todos"):
             raise HTTPException(429, "Demasiados intentos. Espera 15 minutos.")
-        session = auth.login(payload.password)
-        if not session:
-            limiter.record(client)
-            all_failures.record("todos")
-            raise HTTPException(401, "Clave incorrecta")
-        limiter.reset(client)
-        return session
+        return client
+
+    def failed(client: str) -> None:
+        limiter.record(client)
+        all_failures.record("todos")
+
+    @app.post("/api/auth/login")
+    def login(payload: LoginIn, client: str = Depends(throttle)):
+        if normalize_name(payload.username) == normalize_name(config.admin_user):
+            if auth.check_admin(payload.password):
+                limiter.reset(client)
+                return {"token": auth.issue(ADMIN), "role": ADMIN}
+        elif accounts.check_login(payload.username, payload.password):
+            limiter.reset(client)
+            return {"token": auth.issue(VIEWER, accounts.password_fingerprint()), "role": VIEWER}
+        failed(client)
+        raise HTTPException(401, "Usuario o contraseña incorrectos")
+
+    # ---------- Invitación y registro de la pareja ----------
+
+    @app.post("/api/invites", status_code=201, dependencies=[Depends(require_admin)])
+    def create_invite():
+        token, expires = accounts.create_invite()
+        return {"token": token, "expires": expires}
+
+    @app.post("/api/invites/check")
+    def check_invite(payload: InviteIn, client: str = Depends(throttle)):
+        if not accounts.invite_valid(payload.token):
+            failed(client)
+            raise HTTPException(404, "Esta invitación ya no es válida. Pide una nueva.")
+        return {"valid": True}
+
+    @app.post("/api/register", status_code=201)
+    def register(payload: RegisterIn, client: str = Depends(throttle)):
+        try:
+            profile = accounts.register(**payload.model_dump())
+        except PermissionError as exc:
+            failed(client)
+            raise HTTPException(403, str(exc))
+        except ValueError as exc:
+            raise HTTPException(422, str(exc))
+        token = auth.issue(VIEWER, accounts.password_fingerprint())
+        return {"token": token, "role": VIEWER, "name": profile["name"]}
+
+    @app.get("/api/profile", dependencies=[Depends(require_user)])
+    def get_profile():
+        return {"partner": accounts.profile()}
+
+    @app.delete("/api/partner", status_code=204, dependencies=[Depends(require_admin)])
+    def remove_partner():
+        accounts.remove_partner()
+        return Response(status_code=204)
 
     # ---------- Público (metadatos de canciones) ----------
 

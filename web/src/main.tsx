@@ -12,6 +12,7 @@ import { Cards } from "./views/Cards";
 import { Games } from "./views/Games";
 import { Home } from "./views/Home";
 import { Login } from "./views/Login";
+import { Register } from "./views/Register";
 import { Music as MusicView, NowPlaying } from "./views/PlayerView";
 import { Settings } from "./views/Settings";
 import { Story } from "./views/Story";
@@ -138,8 +139,12 @@ function App({ session, logout }: { session: Session; logout: () => void }) {
   );
 }
 
+const inviteFromUrl = () => location.hash.match(/^#invitacion=([\w-]+)$/)?.[1] ?? null;
+
 function Root() {
   const [session, setSession] = useState(getSession);
+  const [invite, setInvite] = useState(inviteFromUrl);
+  const [notice, setNotice] = useState<string>();
   const { stop } = usePlayer();
 
   const change = (next: Session | null) => {
@@ -154,7 +159,40 @@ function Root() {
     return () => window.removeEventListener(SESSION_EXPIRED, expired);
   });
 
-  return session ? <App session={session} logout={() => change(null)} /> : <Login onLogin={change} />;
+  // El enlace abierto en una pestaña que ya estaba en la app también cuenta.
+  useEffect(() => {
+    const onHash = () => setInvite(inviteFromUrl());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  const leaveInvite = () => {
+    history.replaceState(null, "", location.pathname);
+    setInvite(null);
+  };
+
+  if (invite) {
+    return (
+      <Register
+        token={invite}
+        onDone={(next, name) => {
+          localStorage.setItem("macami_user", name);
+          leaveInvite();
+          change(next);
+        }}
+        onInvalid={(message) => {
+          leaveInvite();
+          setNotice(message);
+        }}
+      />
+    );
+  }
+
+  return session ? (
+    <App session={session} logout={() => change(null)} />
+  ) : (
+    <Login onLogin={change} notice={notice} />
+  );
 }
 
 if (import.meta.env.PROD && "serviceWorker" in navigator) {

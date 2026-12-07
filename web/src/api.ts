@@ -31,6 +31,10 @@ export type NewNote = Partial<Omit<Note, "id" | "created_at" | "locked">> & { ki
 
 export type Session = { token: string; role: "admin" | "viewer" };
 
+export type Partner = { name: string; birthday: string | null; anniversary: string | null; about: string };
+
+export type Registration = Partner & { token: string; password: string };
+
 const SESSION_KEY = "macami_session";
 export const SESSION_EXPIRED = "macami:expired";
 
@@ -76,8 +80,13 @@ export const api = {
     request(`/songs/${id}/lyrics?estimate=true`).then((r) => r.json()),
   notes: (kind?: Kind): Promise<Note[]> =>
     request(`/notes${kind ? `?kind=${kind}` : ""}`, {}, true).then((r) => r.json()),
-  login: (password: string): Promise<Session> =>
-    request("/auth/login", json("POST", { password })).then((r) => r.json()),
+  login: (username: string, password: string): Promise<Session> =>
+    request("/auth/login", json("POST", { username, password })).then((r) => r.json()),
+  checkInvite: (token: string) => request("/invites/check", json("POST", { token })),
+  register: (data: Registration): Promise<Session> => request("/register", json("POST", data)).then((r) => r.json()),
+  invite: (): Promise<{ token: string }> => request("/invites", { method: "POST" }, true).then((r) => r.json()),
+  profile: (): Promise<{ partner: Partner | null }> => request("/profile", {}, true).then((r) => r.json()),
+  removePartner: () => request("/partner", { method: "DELETE" }, true),
   createNote: (note: NewNote): Promise<Note> => request("/notes", json("POST", note), true).then((r) => r.json()),
   updateNote: (id: string, note: NewNote): Promise<Note> =>
     request(`/notes/${id}`, json("PUT", note), true).then((r) => r.json()),

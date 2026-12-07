@@ -7,10 +7,12 @@ pytest.importorskip("fastapi")
 pytest.importorskip("httpx")
 from fastapi.testclient import TestClient  # noqa: E402
 
+from src.application.use_cases.manage_accounts import INVITE_SECONDS, ManageAccountsUseCase  # noqa: E402
 from src.application.use_cases.manage_notes import ManageNotesUseCase  # noqa: E402
 from src.domain.entities.song import LyricLine, Lyrics, Song  # noqa: E402
 from src.domain.repositories.lyric_repository import LyricRepository  # noqa: E402
 from src.domain.repositories.song_repository import SongRepository  # noqa: E402
+from src.domain.repositories.state_repository import StateRepository  # noqa: E402
 from src.infrastructure.config.storage_config import StorageConfig  # noqa: E402
 from src.infrastructure.security.auth import SESSION_SECONDS, AuthService  # noqa: E402
 from src.infrastructure.storage.local_media_storage import LocalMediaStorage  # noqa: E402
@@ -19,14 +21,37 @@ from src.interface_adapters.http.app import create_app, download_preview  # noqa
 
 ADMIN_PWD = "admin-de-prueba"
 VIEWER_PWD = "viewer-de-prueba"
-CONFIG = StorageConfig(admin_password=ADMIN_PWD, viewer_password=VIEWER_PWD,
-                       session_secret="secreto-de-prueba")
+CONFIG = StorageConfig(admin_password=ADMIN_PWD, session_secret="secreto-de-prueba")
 AUTH: dict = {}
 
 
-def bearer(client, password: str) -> dict:
-    token = client.post("/api/auth/login", json={"password": password}).json()["token"]
-    return {"Authorization": f"Bearer {token}"}
+class MemoryState(StateRepository):
+    def __init__(self):
+        self.data: dict = {}
+
+    def get(self, key):
+        return self.data.get(key)
+
+    def put(self, key, value):
+        self.data[key] = value
+
+    def delete(self, key):
+        self.data.pop(key, None)
+
+
+def bearer(client, password: str, username: str = "admin") -> dict:
+    r = client.post("/api/auth/login", json={"username": username, "password": password})
+    return {"Authorization": f"Bearer {r.json()['token']}"}
+
+
+def invite(client) -> str:
+    return client.post("/api/invites", headers=AUTH).json()["token"]
+
+
+def partner(client, name: str = "Ana") -> dict:
+    r = client.post("/api/register", json={
+        "token": invite(client), "name": name, "password": VIEWER_PWD})
+    return {"Authorization": f"Bearer {r.json()['token']}"}
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 20
 SONG = Song(id="1", title="Cancion Demo", artist="Artista Demo", album="Album",
             duration_seconds=180, preview_url="http://example.com/p.mp3")
@@ -55,7 +80,8 @@ class FakeLyrics(LyricRepository):
 def make_client(tmp_path, config: StorageConfig = CONFIG) -> TestClient:
     uc = ManageNotesUseCase(SqliteNoteRepository(tmp_path / "t.db"),
                             LocalMediaStorage(tmp_path / "up"))
-    client = TestClient(create_app(FakeSongs(), FakeLyrics(), uc, config))
+    client = TestClient(create_app(FakeSongs(), FakeLyrics(), uc, config,
+                                   state=MemoryState()))
     if config.admin_password:
         AUTH.update(bearer(client, ADMIN_PWD))
     return client
@@ -104,7 +130,7 @@ def test_note_lifecycle_and_locked_letter(tmp_path):
 
     mine = {n["id"]: n for n in c.get("/api/notes", headers=AUTH).json()}
     assert mine[locked["id"]]["body"] == "secreto"  # quien administra la ve
-    her = bearer(c, VIEWER_PWD)
+    her = partner(c)
     listed = {n["id"]: n for n in c.get("/api/notes", headers=her).json()}
     assert listed[locked["id"]]["locked"] is True
     assert listed[locked["id"]]["body"] == ""
@@ -146,7 +172,7 @@ def test_audio_proxy_and_event_date(tmp_path):
     uc = ManageNotesUseCase(SqliteNoteRepository(tmp_path / "t.db"),
                             LocalMediaStorage(tmp_path / "up"))
     c = TestClient(create_app(FakeSongs(), FakeLyrics(), uc,
-                              CONFIG, fetch_audio=lambda url: b"ID3audio"))
+                              CONFIG, fetch_audio=lambda url: b"ID3audio", state=MemoryState()))
     AUTH.update(bearer(c, ADMIN_PWD))
     assert c.get("/api/songs/1/audio").content == b"ID3audio"
     assert c.get("/api/songs/2/audio").status_code == 404
@@ -162,17 +188,68 @@ def test_audio_download_rejects_foreign_hosts(url):
         download_preview(url)
 
 
-def test_login_roles_and_wrong_password(tmp_path):
+def test_admin_login_is_the_default_user(tmp_path):
     c = make_client(tmp_path)
-    assert c.post("/api/auth/login", json={"password": ADMIN_PWD}).json()["role"] == "admin"
-    assert c.post("/api/auth/login", json={"password": VIEWER_PWD}).json()["role"] == "viewer"
-    assert c.post("/api/auth/login", json={"password": "otra-cosa"}).status_code == 401
+    ok = c.post("/api/auth/login", json={"username": " Admin ", "password": ADMIN_PWD})
+    assert ok.json()["role"] == "admin"
+    assert c.post("/api/auth/login",
+                  json={"username": "admin", "password": "otra-cosa"}).status_code == 401
+    assert c.post("/api/auth/login",
+                  json={"username": "Ana", "password": VIEWER_PWD}).status_code == 401
+
+
+def test_partner_registers_with_invite_and_then_logs_in(tmp_path):
+    c = make_client(tmp_path)
+    token = invite(c)
+    assert c.post("/api/invites/check", json={"token": token}).status_code == 200
+    created = c.post("/api/register", json={
+        "token": token, "name": "Ána María", "password": VIEWER_PWD,
+        "birthday": "1999-05-02", "anniversary": "2024-02-14", "about": "Me gusta el rosa"})
+    assert created.status_code == 201 and created.json()["role"] == "viewer"
+
+    again = c.post("/api/register", json={"token": token, "name": "Otra", "password": VIEWER_PWD})
+    assert again.status_code == 403  # un solo uso
+
+    login = c.post("/api/auth/login", json={"username": "ana maria", "password": VIEWER_PWD})
+    assert login.json()["role"] == "viewer"
+    profile = c.get("/api/profile", headers=AUTH).json()["partner"]
+    assert profile["birthday"] == "1999-05-02" and profile["about"] == "Me gusta el rosa"
+    assert "password_hash" not in profile and "salt" not in profile
+
+
+def test_register_rules(tmp_path):
+    c = make_client(tmp_path)
+    token = invite(c)
+    base = {"token": token, "name": "Ana", "password": VIEWER_PWD}
+    assert c.post("/api/register", json={**base, "password": "corta"}).status_code == 422
+    assert c.post("/api/register", json={**base, "name": "ADMIN"}).status_code == 422
+    assert c.post("/api/register", json={**base, "token": "inventada"}).status_code == 403
+    assert c.post("/api/register", json=base).status_code == 201
+
+
+def test_only_admin_invites_and_can_remove_the_account(tmp_path):
+    c = make_client(tmp_path)
+    assert c.post("/api/invites").status_code == 401
+    her = partner(c)
+    assert c.post("/api/invites", headers=her).status_code == 403
+    assert c.delete("/api/partner", headers=her).status_code == 403
+    assert c.delete("/api/partner", headers=AUTH).status_code == 204
+    assert c.get("/api/notes", headers=her).status_code == 401
+
+
+def test_invite_expires():
+    now = [1000.0]
+    accounts = ManageAccountsUseCase(MemoryState(), clock=lambda: now[0])
+    token, _ = accounts.create_invite()
+    assert accounts.invite_valid(token)
+    now[0] += INVITE_SECONDS + 1
+    assert not accounts.invite_valid(token)
 
 
 def test_viewer_can_only_read(tmp_path):
     c = make_client(tmp_path)
     note = c.post("/api/notes", headers=AUTH, json={"kind": "moment", "title": "Hola"}).json()
-    her = bearer(c, VIEWER_PWD)
+    her = partner(c)
     assert c.get("/api/notes", headers=her).status_code == 200
     body = {"kind": "moment", "title": "Cambiado"}
     assert c.post("/api/notes", headers=her, json=body).status_code == 403
@@ -201,28 +278,27 @@ def test_admin_edits_and_replaced_photo_is_removed(tmp_path):
 def test_login_is_blocked_after_repeated_failures(tmp_path):
     c = make_client(tmp_path)
     for _ in range(5):
-        c.post("/api/auth/login", json={"password": "mala-clave"})
-    assert c.post("/api/auth/login", json={"password": ADMIN_PWD}).status_code == 429
+        c.post("/api/auth/login", json={"username": "admin", "password": "mala-clave"})
+    assert c.post("/api/auth/login", json={"username": "admin", "password": ADMIN_PWD}).status_code == 429
 
 
 def test_forged_expired_and_revoked_tokens_are_rejected():
     now = [1000.0]
-    auth = AuthService(ADMIN_PWD, VIEWER_PWD, "s", clock=lambda: now[0])
-    token = auth.login(VIEWER_PWD)["token"]
-    assert auth.role_of(token) == "viewer"
-    payload, signature = token.split(".")
-    admin_payload = auth.login(ADMIN_PWD)["token"].split(".")[0]
-    assert auth.role_of(f"{admin_payload}.{signature}") is None
+    auth = AuthService(ADMIN_PWD, "s", clock=lambda: now[0])
+    token = auth.issue("viewer", "huella-1")
+    assert auth.role_of(token, lambda: "huella-1") == "viewer"
+    signature = token.split(".")[1]
+    admin_payload = auth.issue("admin").split(".")[0]
+    assert auth.role_of(f"{admin_payload}.{signature}", lambda: "huella-1") is None
     assert auth.role_of("basura") is None
-    changed = AuthService(ADMIN_PWD, "otra-clave-larga", "s", clock=lambda: now[0])
-    assert changed.role_of(token) is None
+    assert auth.role_of(token, lambda: "huella-2") is None  # cambió la contraseña
+    assert auth.role_of(token, lambda: None) is None        # cuenta eliminada
     now[0] += SESSION_SECONDS + 1
-    assert auth.role_of(token) is None
+    assert auth.role_of(token, lambda: "huella-1") is None
 
 
-def test_weak_or_equal_passwords_disable_login():
-    assert not AuthService("corta", VIEWER_PWD).enabled
-    assert not AuthService(ADMIN_PWD, ADMIN_PWD).enabled
+def test_weak_admin_password_disables_login():
+    assert not AuthService("corta").enabled
 
 
 def test_production_serves_web_with_security_headers(tmp_path):
@@ -241,10 +317,10 @@ def test_production_serves_web_with_security_headers(tmp_path):
 def test_login_global_cap_resists_changing_origin(tmp_path):
     uc = ManageNotesUseCase(SqliteNoteRepository(tmp_path / "t.db"),
                             LocalMediaStorage(tmp_path / "up"))
-    app = create_app(FakeSongs(), FakeLyrics(), uc, CONFIG)
+    app = create_app(FakeSongs(), FakeLyrics(), uc, CONFIG, state=MemoryState())
     for i in range(30):
-        TestClient(app, client=(f"10.0.0.{i}", 1)).post("/api/auth/login", json={"password": "mala"})
-    r = TestClient(app, client=("10.9.9.9", 1)).post("/api/auth/login", json={"password": ADMIN_PWD})
+        TestClient(app, client=(f"10.0.0.{i}", 1)).post("/api/auth/login", json={"username": "admin", "password": "mala"})
+    r = TestClient(app, client=("10.9.9.9", 1)).post("/api/auth/login", json={"username": "admin", "password": ADMIN_PWD})
     assert r.status_code == 429
 
 

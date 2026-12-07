@@ -7,9 +7,14 @@ from typing import Tuple
 
 from src.domain.repositories.media_storage import MediaStorage
 from src.domain.repositories.note_repository import NoteRepository
+from src.domain.repositories.state_repository import StateRepository
 from src.infrastructure.config.storage_config import StorageConfig
 from src.infrastructure.storage.local_media_storage import LocalMediaStorage
 from src.infrastructure.storage.sqlite_note_repository import SqliteNoteRepository
+from src.infrastructure.storage.state_stores import (
+    SqliteStateRepository,
+    SupabaseStateRepository,
+)
 from src.infrastructure.storage.supabase_stores import (
     SupabaseMediaStorage,
     SupabaseNoteRepository,
@@ -34,3 +39,9 @@ def build_storage(config: StorageConfig) -> Tuple[NoteRepository, MediaStorage]:
             ),
         )
     raise ValueError(f"Driver de almacenamiento desconocido: {config.driver!r}")
+
+
+def build_state(config: StorageConfig) -> StateRepository:
+    if config.driver == "supabase":
+        return SupabaseStateRepository(config.supabase_url, config.supabase_service_key)
+    return SqliteStateRepository(config.data_dir / "macami.db")

@@ -28,3 +28,11 @@ on conflict (id) do nothing;
 -- Solo se conceden al rol del backend; anon y authenticated no tienen acceso.
 grant usage on schema public to service_role;
 grant select, insert, update, delete on public.notes to service_role;
+
+-- Cuenta de la pareja e invitaciones. La contraseña solo se guarda como hash.
+create table if not exists public.app_state (
+  key    text primary key,
+  value  jsonb not null
+);
+alter table public.app_state enable row level security;
+grant select, insert, update, delete on public.app_state to service_role;

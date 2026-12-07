@@ -92,3 +92,14 @@ class TestImageSanitizer:
         from src.infrastructure.storage.image_sanitizer import sanitize_image
         with pytest.raises(ValueError):
             sanitize_image(b"\x89PNG\r\n\x1a\nbasura", "image/png")
+
+
+def test_sqlite_state_roundtrip(tmp_path):
+    from src.infrastructure.storage.state_stores import SqliteStateRepository
+    repo = SqliteStateRepository(tmp_path / "s.db")
+    assert repo.get("partner") is None
+    repo.put("partner", {"name": "Ana"})
+    repo.put("partner", {"name": "Ana María"})
+    assert repo.get("partner") == {"name": "Ana María"}
+    repo.delete("partner")
+    assert repo.get("partner") is None

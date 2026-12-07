@@ -11,8 +11,6 @@ services:
         value: supabase
       - key: MACAMI_ADMIN_PASSWORD
         sync: false
-      - key: MACAMI_VIEWER_PASSWORD
-        sync: false
       - key: MACAMI_SESSION_SECRET
         generateValue: true
       - key: SUPABASE_URL

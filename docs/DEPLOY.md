@@ -19,8 +19,7 @@ Necesitas una cuenta de [Supabase](https://supabase.com) (guarda cartas y fotos)
 
 | Variable | Qué poner |
 |---|---|
-| `MACAMI_ADMIN_PASSWORD` | tu clave (usa una frase larga) |
-| `MACAMI_VIEWER_PASSWORD` | la clave de tu pareja (distinta) |
+| `MACAMI_ADMIN_PASSWORD` | tu contraseña (usa una frase larga). Tu usuario es `admin` |
 | `SUPABASE_URL` | la URL del paso 1 |
 | `SUPABASE_SERVICE_KEY` | la secret key del paso 1 |
 
@@ -30,10 +29,15 @@ Cada cambio que subas a `main` se publica solo.
 
 ## 3. En el celular
 
-Abre la dirección, entra con su clave e instálala:
+1. Entra tú con el usuario `admin`.
+2. En tu cuenta pulsa **Invitar a mi pareja** y envíale el enlace.
+3. Tu pareja se registra con su nombre, fechas y contraseña, e instala la app:
 
 - **Android (Chrome):** botón **Instalar** en Inicio, o menú → "Instalar app".
 - **iPhone (Safari):** **Compartir** → "Agregar a pantalla de inicio".
+
+> **Si ya la tenías publicada:** vuelve a ejecutar `supabase/schema.sql` para crear la
+> tabla de cuentas. Es seguro repetirlo.
 
 ## Límites del plan gratuito (revísalos, pueden cambiar)
 

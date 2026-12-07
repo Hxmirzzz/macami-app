@@ -33,7 +33,7 @@ cd backend
 python -m venv .venv
 .venv\Scripts\activate          # en Mac/Linux: source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env             # y escribe las dos claves (admin y pareja)
+cp .env.example .env             # y escribe tu MACAMI_ADMIN_PASSWORD
 python -m src.tools.seed_demo    # opcional: datos de ejemplo ficticios
 uvicorn src.interface_adapters.http.server:app --port 8000
 ```
@@ -46,12 +46,12 @@ npm install
 npm run dev
 ```
 
-Abre `http://localhost:5173` y entra con tu clave.
+Abre `http://localhost:5173` y entra con el usuario `admin` y tu contraseña.
 
-| Rol | Variable | Puede |
+| Rol | Cómo accede | Puede |
 |---|---|---|
-| Admin (tú) | `MACAMI_ADMIN_PASSWORD` | ver, crear, editar y borrar |
-| Espectador (tu pareja) | `MACAMI_VIEWER_PASSWORD` | solo ver; las cartas con fecha siguen bloqueadas |
+| Admin (tú) | `MACAMI_ADMIN_PASSWORD` | ver, crear, editar, borrar e invitar |
+| Espectador (tu pareja) | se registra con tu enlace de invitación | solo ver; las cartas con fecha siguen bloqueadas |
 
 | Sección | Qué probar |
 |---|---|
@@ -86,7 +86,8 @@ Documentación interactiva en `http://localhost:8000/docs`.
 | Endpoint | Acceso |
 |---|---|
 | `GET /api/songs/search?q=`, `/api/songs/chart`, `/api/songs/{id}`, `/api/songs/{id}/lyrics`, `/api/songs/{id}/audio` | público |
-| `POST /api/auth/login` | público (con límite de intentos) |
+| `POST /api/auth/login`, `/api/invites/check`, `/api/register` | público (con límite de intentos) |
+| `POST /api/invites`, `DELETE /api/partner` | solo admin |
 | `GET /api/notes`, `GET /api/media` | sesión de cualquiera de los dos |
 | `POST/PUT/DELETE /api/notes`, `POST /api/media` | solo admin |
 
