@@ -19,7 +19,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Instalar dependencias (sin pygame: el servidor no lo necesita)
+      - name: "Instalar dependencias (sin pygame: el servidor no lo necesita)"
         run: |
           grep -v '^pygame' requirements.txt > /tmp/req.txt
           pip install -r /tmp/req.txt
