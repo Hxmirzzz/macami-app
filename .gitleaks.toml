@@ -8,3 +8,7 @@ description = "Archivos de ejemplo sin valores reales"
 paths = [
   '''backend/\.env\.example''',
 ]
+# Valor inventado de una prueba antigua: es base64 de "0123456789abcdef".
+regexes = [
+  '''MDEyMzQ1Njc4OWFiY2RlZg''',
+]

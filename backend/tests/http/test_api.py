@@ -1,3 +1,4 @@
+import base64
 from dataclasses import replace
 from typing import List, Optional
 
@@ -509,7 +510,8 @@ def test_real_webpush_encrypts_and_signs():
             return Response()
 
     device = {"endpoint": "https://fcm.googleapis.com/fcm/send/abc",
-              "keys": {"p256dh": device_key, "auth": "MDEyMzQ1Njc4OWFiY2RlZg"}}
+              "keys": {"p256dh": device_key,
+                       "auth": base64.urlsafe_b64encode(b"0123456789abcdef").decode()}}
     assert send_push(device, {"body": "hola"}, private, session=Session())
     url, data, headers = calls[0]
     assert b"hola" not in data  # va cifrado de extremo a extremo
