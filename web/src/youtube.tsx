@@ -1,5 +1,6 @@
-import { Pause, Play } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { Pause, Play, Search } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { api, type Video } from "./api";
 import { usePlayer } from "./player";
 
 /** Reconoce los enlaces habituales de YouTube (o el id suelto). */
@@ -135,7 +136,7 @@ export function YouTubeClip({ videoId, start, length, autoplay = false }: { vide
         <p className="muted" role="alert">{error}</p>
       ) : (
         <button type="button" className="btn outline block" onClick={() => playFrom(start)}>
-          <Play size={17} /> Escuchar mi parte
+          <Play size={17} /> {start || length ? "Escuchar mi parte" : "Escuchar"}
         </button>
       )}
       <a className="link" href={`https://youtu.be/${videoId}?t=${start}`} target="_blank" rel="noreferrer">
@@ -245,6 +246,86 @@ export function YouTubeTrimmer({ videoId, start, length, onChange }: { videoId: 
             ))}
           </div>
         </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Buscador dentro de la app. Si el servidor no tiene clave de YouTube,
+ * muestra `fallback` (la búsqueda de 30 s).
+ */
+export function YouTubeSearch({ onPick, fallback, children }: { onPick: (v: Video) => void; fallback: ReactNode; children?: ReactNode }) {
+  const [q, setQ] = useState("");
+  const [results, setResults] = useState<Video[] | null>(null);
+  const [status, setStatus] = useState("");
+  const [missing, setMissing] = useState(false);
+
+  const run = async () => {
+    const text = q.trim();
+    if (!text) return;
+    // Pegar un enlace también funciona, sin gastar búsquedas.
+    const direct = text.includes("youtu") ? youtubeId(text) : null;
+    if (direct) return onPick({ id: direct, title: "Video de YouTube", channel: "", thumbnail: "" });
+    setStatus("Buscando…");
+    try {
+      const found = await api.videos(text);
+      setResults(found);
+      setStatus(found.length ? "" : "No encontramos esa canción.");
+    } catch (e) {
+      if ((e as { status?: number }).status === 501) setMissing(true);
+      else setStatus((e as Error).message);
+    }
+  };
+
+  if (missing) return <>{fallback}</>;
+
+  return (
+    <div className="stack">
+      <div className="search">
+        <Search size={18} />
+        <input
+          type="search"
+          enterKeyHint="search"
+          value={q}
+          placeholder="Canción o artista"
+          aria-label="Buscar canción completa"
+          onChange={(e) => {
+            setQ(e.target.value);
+            if (!e.target.value) {
+              setResults(null);
+              setStatus("");
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              void run();
+            }
+          }}
+        />
+        <button type="button" className="btn primary small" onClick={run}>
+          Buscar
+        </button>
+      </div>
+      {status && <p className="muted" role="status">{status}</p>}
+      {results ? (
+        <ul className="songs">
+          {results.map((v) => (
+            <li key={v.id}>
+              <button type="button" className="song" onClick={() => onPick(v)}>
+                <img src={v.thumbnail} alt="" loading="lazy" />
+                <span className="grow">
+                  <strong className="clip">{v.title}</strong>
+                  <small className="clip">{v.channel}</small>
+                </span>
+                <Play size={18} className="song-play" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        children
       )}
     </div>
   );

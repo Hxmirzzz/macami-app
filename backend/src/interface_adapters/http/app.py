@@ -36,6 +36,7 @@ from src.domain.repositories.song_repository import SongRepository
 from src.domain.repositories.state_repository import StateRepository
 from src.domain.services.lyrics_sync_service import LyricsSyncService
 from src.domain.services.media_policy import MAX_IMAGE_BYTES
+from src.infrastructure.api.youtube_client import YouTubeClient, YouTubeUnavailable
 from src.infrastructure.config.storage_config import StorageConfig
 from src.infrastructure.storage.supabase_stores import explain_error
 from src.infrastructure.security.auth import ADMIN, VIEWER, AuthService, RateLimiter
@@ -154,6 +155,7 @@ def create_app(
     config: Optional[StorageConfig] = None,
     fetch_audio: Callable[[str], bytes] = download_preview,
     state: Optional[StateRepository] = None,
+    youtube: Optional[YouTubeClient] = None,
 ) -> FastAPI:
     config = config or StorageConfig.from_env()
 
@@ -175,6 +177,9 @@ def create_app(
         from src.infrastructure.storage.factory import build_state
         state = build_state(config)
     accounts = ManageAccountsUseCase(state, reserved_name=config.admin_user)
+
+    if youtube is None and config.youtube_api_key:
+        youtube = YouTubeClient(config.youtube_api_key)
 
     sync = LyricsSyncService()
     production = bool(config.web_dir)
@@ -262,6 +267,15 @@ def create_app(
             return {"token": auth.issue(VIEWER, accounts.password_fingerprint()), "role": VIEWER}
         failed(client)
         raise HTTPException(401, "Usuario o contraseña incorrectos")
+
+    @app.get("/api/youtube/search", dependencies=[Depends(require_user)])
+    def search_youtube(q: str = Query(min_length=1, max_length=100)):
+        if youtube is None:
+            raise HTTPException(501, "La búsqueda de YouTube no está configurada")
+        try:
+            return youtube.search(q)
+        except YouTubeUnavailable as exc:
+            raise HTTPException(502, str(exc))
 
     # ---------- Invitación y registro de la pareja ----------
 

@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { api, type Kind, type LyricsData, type NewNote, type Note, type Song } from "./api";
 import { ClipPicker, DEFAULT_CLIP, PREVIEW } from "./clip";
 import { usePlayer } from "./player";
-import { youtubeId, YouTubeTrimmer } from "./youtube";
+import { YouTubeSearch, YouTubeTrimmer } from "./youtube";
 
 export type Tab = "home" | "music" | "cards" | "story" | "games";
 
@@ -278,10 +278,8 @@ export function NoteComposer({ kind, note, onSaved }: { kind: Kind; note?: Note;
   const [date, setDate] = useState(initialDate);
   const [songId, setSongId] = useState(note?.song_id ?? null);
   const [videoId, setVideoId] = useState(note?.youtube_id ?? null);
-  const [source, setSource] = useState<"youtube" | "deezer">(note?.song_id ? "deezer" : "youtube");
   const [videoStart, setVideoStart] = useState(note?.youtube_id ? (note.song_start_seconds ?? 0) : 0);
   const [videoLength, setVideoLength] = useState(note?.youtube_id ? (note.clip_seconds ?? 0) : DEFAULT_CLIP);
-  const [link, setLink] = useState("");
   const [picked, setPicked] = useState<Song | null>(null);
   const loaded = useSong(picked ? null : songId);
   const song = picked ?? loaded;
@@ -304,15 +302,11 @@ export function NoteComposer({ kind, note, onSaved }: { kind: Kind; note?: Note;
     };
   }, [songId, kind]);
 
-  const chooseLink = (value: string) => {
-    setLink(value);
-    const id = youtubeId(value);
-    if (!id) return;
+  const chooseVideo = (id: string) => {
     setVideoId(id);
     setVideoStart(0);
     setVideoLength(DEFAULT_CLIP);
     chooseSong(null);
-    setLink("");
   };
 
   const chooseSong = (next: Song | null) => {
@@ -401,16 +395,6 @@ export function NoteComposer({ kind, note, onSaved }: { kind: Kind; note?: Note;
 
       <div className="stack">
         <h3>Canción</h3>
-        {!videoId && !songId && (
-          <div className="clip-options wide" role="group" aria-label="Origen de la canción">
-            <button type="button" className={source === "youtube" ? "on" : ""} onClick={() => setSource("youtube")}>
-              YouTube (completa)
-            </button>
-            <button type="button" className={source === "deezer" ? "on" : ""} onClick={() => setSource("deezer")}>
-              Buscar (30 s)
-            </button>
-          </div>
-        )}
         {videoId ? (
           <>
             <YouTubeTrimmer
@@ -431,17 +415,6 @@ export function NoteComposer({ kind, note, onSaved }: { kind: Kind; note?: Note;
                 <input value={line} maxLength={300} placeholder="Escribe la frase de la canción" onChange={(e) => setLine(e.target.value)} />
               </label>
             )}
-          </>
-        ) : !songId && source === "youtube" ? (
-          <>
-            <label>
-              Pega el enlace de YouTube
-              <input type="url" inputMode="url" value={link} placeholder="https://youtu.be/…" onChange={(e) => chooseLink(e.target.value)} />
-            </label>
-            {link && <p className="auth-error">Ese enlace no parece de un video de YouTube.</p>}
-            <a className="link" href="https://www.youtube.com" target="_blank" rel="noreferrer">
-              Abrir YouTube para copiar el enlace
-            </a>
           </>
         ) : songId && !song ? (
           <p className="muted">Cargando la canción…</p>
@@ -480,7 +453,7 @@ export function NoteComposer({ kind, note, onSaved }: { kind: Kind; note?: Note;
             )}
           </>
         ) : (
-          <SongSearch onPick={chooseSong} />
+          <YouTubeSearch onPick={(v) => chooseVideo(v.id)} fallback={<SongSearch onPick={chooseSong} />} />
         )}
       </div>
 

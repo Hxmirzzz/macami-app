@@ -1,9 +1,10 @@
 import { Music as MusicIcon, Pause, Play, RotateCcw, RotateCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { api, type Song } from "../api";
+import { api, type Song, type Video } from "../api";
 import { usePlayer } from "../player";
 import { Vinyl } from "../Scene";
-import { Empty, Header, Problem, SongList, SongSearch, useApp } from "../ui";
+import { Empty, Header, Problem, Sheet, SongList, SongSearch, useApp } from "../ui";
+import { YouTubeClip, YouTubeSearch } from "../youtube";
 
 const fmt = (s: number) => `0:${String(Math.floor(s)).padStart(2, "0")}`;
 
@@ -84,6 +85,7 @@ export function Music() {
   const { openPlayer } = useApp();
   const [chart, setChart] = useState<Song[]>([]);
   const [error, setError] = useState("");
+  const [video, setVideo] = useState<Video | null>(null);
 
   useEffect(() => {
     api.chart().then(setChart).catch((e: Error) => setError(e.message));
@@ -97,11 +99,15 @@ export function Music() {
   return (
     <>
       <Header eyebrow="Su banda sonora" title="Música" />
-      <SongSearch onPick={pick} activeId={song?.id}>
+      <YouTubeSearch onPick={setVideo} fallback={<SongSearch onPick={pick} activeId={song?.id} />}>
         <h2>Populares hoy</h2>
+        <p className="muted">Fragmentos de 30 segundos. Busca arriba para oír una completa.</p>
         {error && <Problem message={error} />}
         <SongList songs={chart} onPick={pick} activeId={song?.id} />
-      </SongSearch>
+      </YouTubeSearch>
+      <Sheet open={video !== null} title={video?.title ?? ""} onClose={() => setVideo(null)}>
+        {video && <YouTubeClip videoId={video.id} start={0} length={0} autoplay />}
+      </Sheet>
     </>
   );
 }

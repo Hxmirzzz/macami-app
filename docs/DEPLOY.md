@@ -27,6 +27,20 @@ Necesitas una cuenta de [Supabase](https://supabase.com) (guarda cartas y fotos)
 
 Cada cambio que subas a `main` se publica solo.
 
+## Buscar canciones completas (opcional, gratis)
+
+1. Entra a [Google Cloud Console](https://console.cloud.google.com) y crea un proyecto.
+2. En **APIs y servicios → Biblioteca**, busca **YouTube Data API v3** y pulsa **Habilitar**.
+3. En **APIs y servicios → Credenciales**, **Crear credenciales → Clave de API**.
+4. Restringe la clave a **YouTube Data API v3**.
+5. En Render, **Environment**, agrega `MACAMI_YOUTUBE_API_KEY` y vuelve a desplegar.
+
+La cuota gratuita ronda las 100 búsquedas al día. No necesita tarjeta.
+
+La app usa el reproductor oficial de YouTube, sujeto a las
+[Condiciones de YouTube](https://www.youtube.com/t/terms) y a la
+[Política de privacidad de Google](https://policies.google.com/privacy).
+
 ## 3. En el celular
 
 1. Entra tú con el usuario `admin`.

@@ -13,6 +13,7 @@ from src.domain.entities.song import LyricLine, Lyrics, Song  # noqa: E402
 from src.domain.repositories.lyric_repository import LyricRepository  # noqa: E402
 from src.domain.repositories.song_repository import SongRepository  # noqa: E402
 from src.domain.repositories.state_repository import StateRepository  # noqa: E402
+from src.infrastructure.api.youtube_client import YouTubeClient  # noqa: E402
 from src.infrastructure.config.storage_config import StorageConfig  # noqa: E402
 from src.infrastructure.security.auth import SESSION_SECONDS, AuthService  # noqa: E402
 from src.infrastructure.storage.local_media_storage import LocalMediaStorage  # noqa: E402
@@ -373,3 +374,64 @@ def test_youtube_song_is_saved_validated_and_hidden_while_locked(tmp_path):
     assert c.post("/api/notes", headers=AUTH, json=bad).status_code == 422
     removed = c.put(f"/api/notes/{note_id}", headers=AUTH, json={**body, "youtube_id": ""})
     assert removed.json()["youtube_id"] is None
+
+
+class FakeYouTubeResponse:
+    def __init__(self, status_code=200, body=None, text=""):
+        self.status_code, self._body, self.text = status_code, body or {}, text
+
+    def json(self):
+        return self._body
+
+
+def youtube_client(response):
+    client = YouTubeClient("clave-de-prueba")
+    calls = []
+
+    def fake_get(url, params, headers, timeout):
+        calls.append((url, params, headers))
+        return response
+
+    client._session.get = fake_get
+    return client, calls
+
+
+def app_with_youtube(tmp_path, youtube):
+    uc = ManageNotesUseCase(SqliteNoteRepository(tmp_path / "t.db"),
+                            LocalMediaStorage(tmp_path / "up"))
+    c = TestClient(create_app(FakeSongs(), FakeLyrics(), uc, CONFIG,
+                              state=MemoryState(), youtube=youtube))
+    return c, bearer(c, ADMIN_PWD)
+
+
+def test_youtube_search_needs_login_and_hides_the_key(tmp_path):
+    body = {"items": [{"id": {"videoId": "M7lc1UVf-VE"}, "snippet": {
+        "title": "Rock &amp; amor", "channelTitle": "Artista - Topic",
+        "thumbnails": {"default": {"url": "https://i.ytimg.com/vi/x/default.jpg"}}}}]}
+    youtube, calls = youtube_client(FakeYouTubeResponse(body=body))
+    c, auth = app_with_youtube(tmp_path, youtube)
+    assert c.get("/api/youtube/search", params={"q": "amor"}).status_code == 401
+    first = c.get("/api/youtube/search", params={"q": "Amor"}, headers=auth).json()
+    assert first == [{"id": "M7lc1UVf-VE", "title": "Rock & amor", "channel": "Artista",
+                      "thumbnail": "https://i.ytimg.com/vi/x/default.jpg"}]
+    c.get("/api/youtube/search", params={"q": "  amor "}, headers=auth)
+    assert len(calls) == 1  # la repetida sale de la caché y no gasta cuota
+    url, params, headers = calls[0]
+    assert "clave-de-prueba" not in url + str(params)
+    assert headers["X-goog-api-key"] == "clave-de-prueba"
+
+
+@pytest.mark.parametrize("status,text,expected", [
+    (403, "quotaExceeded", "mañana"), (400, "API key not valid", "MACAMI_YOUTUBE_API_KEY"),
+    (500, "", "error 500"),
+])
+def test_youtube_errors_are_explained(tmp_path, status, text, expected):
+    youtube, _ = youtube_client(FakeYouTubeResponse(status_code=status, text=text))
+    c, auth = app_with_youtube(tmp_path, youtube)
+    r = c.get("/api/youtube/search", params={"q": "x"}, headers=auth)
+    assert r.status_code == 502 and expected in r.json()["detail"]
+
+
+def test_youtube_search_without_key(tmp_path):
+    c, auth = app_with_youtube(tmp_path, None)
+    assert c.get("/api/youtube/search", params={"q": "x"}, headers=auth).status_code == 501

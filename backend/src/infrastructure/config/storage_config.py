@@ -28,6 +28,7 @@ class StorageConfig:
     session_secret: str = ""               # firma de sesiones
     cors_origins: Tuple[str, ...] = ("http://localhost:5173",)
     web_dir: str = ""                      # web compilada a servir (producción)
+    youtube_api_key: str = ""              # búsqueda de canciones completas
 
     @classmethod
     def from_env(cls) -> "StorageConfig":
@@ -43,5 +44,6 @@ class StorageConfig:
             admin_user=os.environ.get("MACAMI_ADMIN_USER", "admin"),
             session_secret=os.environ.get("MACAMI_SESSION_SECRET", ""),
             web_dir=os.environ.get("MACAMI_WEB_DIR", ""),
+            youtube_api_key=os.environ.get("MACAMI_YOUTUBE_API_KEY", ""),
             cors_origins=tuple(o.strip() for o in origins.split(",") if o.strip()),
         )

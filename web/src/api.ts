@@ -7,6 +7,8 @@ export type Song = {
   cover_url: string | null;
 };
 
+export type Video = { id: string; title: string; channel: string; thumbnail: string };
+
 export type LyricsData = { source: string; synced: boolean; lines: { t: number; text: string }[] };
 
 export type Kind = "dedication" | "open_when" | "moment";
@@ -62,7 +64,8 @@ async function request(path: string, init: RequestInit = {}, auth = false): Prom
   if (!res.ok) {
     if (res.status === 401 && auth) window.dispatchEvent(new Event(SESSION_EXPIRED));
     const data = await res.json().catch(() => null);
-    throw new Error(typeof data?.detail === "string" ? data.detail : `Error ${res.status}`);
+    const error = new Error(typeof data?.detail === "string" ? data.detail : `Error ${res.status}`);
+    throw Object.assign(error, { status: res.status });
   }
   return res;
 }
@@ -76,6 +79,8 @@ const json = (method: string, body: unknown): RequestInit => ({
 export const api = {
   search: (q: string): Promise<Song[]> =>
     request(`/songs/search?q=${encodeURIComponent(q)}`).then((r) => r.json()),
+  videos: (q: string): Promise<Video[]> =>
+    request(`/youtube/search?q=${encodeURIComponent(q)}`, {}, true).then((r) => r.json()),
   chart: (): Promise<Song[]> => request("/songs/chart?limit=12").then((r) => r.json()),
   song: (id: string): Promise<Song> => request(`/songs/${id}`).then((r) => r.json()),
   lyrics: (id: string): Promise<LyricsData> =>

@@ -19,3 +19,5 @@ services:
         sync: false
       - key: SUPABASE_BUCKET
         value: macami-media
+      - key: MACAMI_YOUTUBE_API_KEY
+        sync: false
