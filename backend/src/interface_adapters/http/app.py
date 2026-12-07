@@ -1,0 +1,244 @@
+"""
+Adaptador de entrada HTTP (FastAPI). Mismo dominio y casos de uso que el CLI.
+
+Ejecutar desde backend/:
+    uvicorn src.interface_adapters.http.server:app --reload
+
+Seguridad:
+- /api/notes y /api/media exigen `Authorization: Bearer <MACAMI_API_TOKEN>`.
+  Si el token no está configurado, esos endpoints quedan DESACTIVADOS (503).
+- Imágenes validadas por contenido, limitadas a 5 MB y sin metadatos EXIF.
+- Respuestas privadas con Cache-Control: no-store.
+"""
+import hmac
+from dataclasses import asdict
+from datetime import date, datetime
+from typing import Callable, List, Optional
+from urllib.parse import urlparse
+
+import requests
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+
+from src.application.use_cases.manage_notes import ManageNotesUseCase, NoteView
+from src.domain.entities.note import NoteKind
+from src.domain.entities.song import Lyrics
+from src.domain.repositories.lyric_repository import LyricRepository
+from src.domain.repositories.song_repository import SongRepository
+from src.domain.services.lyrics_sync_service import LyricsSyncService
+from src.domain.services.media_policy import MAX_IMAGE_BYTES
+from src.infrastructure.config.storage_config import StorageConfig
+
+PREVIEW_SECONDS = 30
+MAX_AUDIO_BYTES = 3 * 1024 * 1024
+
+
+def download_preview(url: str) -> bytes:
+    """Solo descarga del CDN de Deezer (evita SSRF)."""
+    parsed = urlparse(url)
+    if parsed.scheme != "https" or not (parsed.hostname or "").endswith(".dzcdn.net"):
+        raise ValueError("Origen de audio no permitido")
+    r = requests.get(url, timeout=15, allow_redirects=False)
+    r.raise_for_status()
+    if r.status_code != 200 or len(r.content) > MAX_AUDIO_BYTES:
+        raise ValueError("Respuesta de audio inválida")
+    return r.content
+
+
+class NoteIn(BaseModel):
+    kind: NoteKind
+    title: str = Field(min_length=1, max_length=120)
+    body: str = Field(default="", max_length=5000)
+    author: str = Field(default="", max_length=60)
+    song_id: Optional[str] = Field(default=None, max_length=40)
+    song_start_seconds: Optional[int] = Field(default=None, ge=0, le=36000)
+    highlighted_line: Optional[str] = Field(default=None, max_length=300)
+    unlock_at: Optional[datetime] = None
+    event_date: Optional[date] = None
+    attachment_ids: List[str] = Field(default_factory=list, max_length=10)
+
+
+def _note_json(view: NoteView) -> dict:
+    n = view.note
+    return {
+        "id": n.id, "kind": n.kind.value, "title": n.title, "body": n.body,
+        "author": n.author, "song_id": n.song_id,
+        "song_start_seconds": n.song_start_seconds,
+        "highlighted_line": n.highlighted_line,
+        "unlock_at": n.unlock_at.isoformat() if n.unlock_at else None,
+        "attachment_ids": list(n.attachment_ids),
+        "event_date": n.event_date.isoformat() if n.event_date else None,
+        "created_at": n.created_at.isoformat(),
+        "locked": view.locked,
+    }
+
+
+def create_app(
+    songs: Optional[SongRepository] = None,
+    lyrics: Optional[LyricRepository] = None,
+    notes_uc: Optional[ManageNotesUseCase] = None,
+    config: Optional[StorageConfig] = None,
+    fetch_audio: Callable[[str], bytes] = download_preview,
+) -> FastAPI:
+    config = config or StorageConfig.from_env()
+
+    if songs is None:
+        from src.infrastructure.api.deezer_client import DeezerClient
+        songs = DeezerClient()
+    if lyrics is None:
+        from src.infrastructure.api.composite_lyrics import CompositeLyricRepository
+        from src.infrastructure.api.lrclib_client import LrclibClient
+        from src.infrastructure.api.lyrics_ovh_client import LyricsOvhClient
+        lyrics = CompositeLyricRepository([LrclibClient(), LyricsOvhClient()])
+    if notes_uc is None:
+        from src.infrastructure.storage.factory import build_storage
+        from src.infrastructure.storage.image_sanitizer import sanitize_image
+        note_repo, media = build_storage(config)
+        notes_uc = ManageNotesUseCase(note_repo, media, sanitizer=sanitize_image)
+
+    sync = LyricsSyncService()
+    app = FastAPI(title="Macami API", version="0.1.0")
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(config.cors_origins),
+        allow_methods=["GET", "POST", "DELETE"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
+
+    @app.middleware("http")
+    async def security_headers(request: Request, call_next):
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        if request.url.path.startswith(("/api/notes", "/api/media")):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+    def require_token(request: Request) -> None:
+        if not config.api_token:
+            raise HTTPException(503, "API privada desactivada: configura MACAMI_API_TOKEN")
+        header = request.headers.get("Authorization", "")
+        supplied = header[7:] if header.startswith("Bearer ") else ""
+        if not hmac.compare_digest(supplied.encode(), config.api_token.encode()):
+            raise HTTPException(401, "No autorizado")
+
+    # ---------- Público (metadatos de canciones) ----------
+
+    @app.get("/api/health")
+    def health():
+        return {"status": "ok"}
+
+    @app.get("/api/songs/search")
+    def search_songs(q: str = Query(min_length=1, max_length=100),
+                     limit: int = Query(10, ge=1, le=25)):
+        return [asdict(s) for s in songs.search(q, limit)]
+
+    @app.get("/api/songs/chart")
+    def chart(limit: int = Query(10, ge=1, le=25)):
+        return [asdict(s) for s in songs.get_chart(limit=limit)]
+
+    @app.get("/api/songs/{song_id}")
+    def get_song(song_id: str):
+        song = songs.get_by_id(song_id)
+        if not song:
+            raise HTTPException(404, "Canción no encontrada")
+        return asdict(song)
+
+    @app.get("/api/songs/{song_id}/audio")
+    def get_audio(song_id: str):
+        """Proxy del preview: la URL de Deezer caduca y se pide fresca cada vez."""
+        song = songs.get_by_id(song_id)
+        if not song or not song.preview_url:
+            raise HTTPException(404, "Preview no disponible")
+        try:
+            data = fetch_audio(song.preview_url)
+        except (requests.RequestException, ValueError):
+            raise HTTPException(502, "No se pudo obtener el audio")
+        return Response(content=data, media_type="audio/mpeg")
+
+    @app.get("/api/songs/{song_id}/lyrics")
+    def get_lyrics(song_id: str, estimate: bool = False,
+                   preview_seconds: int = Query(PREVIEW_SECONDS, ge=1, le=600)):
+        song = songs.get_by_id(song_id)
+        if not song:
+            raise HTTPException(404, "Canción no encontrada")
+        found = lyrics.get_lyrics(song.artist, song.title)
+        if not found or not found.lines:
+            raise HTTPException(404, "Letra no disponible")
+        if estimate and not found.is_synced():
+            text = "\n".join(l.text for l in found.lines)
+            estimated = sync.estimate_synced_lyrics(text, preview_seconds)
+            found = Lyrics(song_id=found.song_id, lines=estimated.lines,
+                           source=f"{found.source}+estimated")
+        return {
+            "song_id": song_id,
+            "source": found.source,
+            "synced": found.is_synced() or found.source.endswith("+estimated"),
+            "lines": [{"t": l.timestamp_seconds, "text": l.text} for l in found.lines],
+        }
+
+    # ---------- Privado (notas e imágenes) ----------
+
+    @app.post("/api/notes", status_code=201, dependencies=[Depends(require_token)])
+    def create_note(payload: NoteIn):
+        try:
+            note = notes_uc.create_note(
+                kind=payload.kind, title=payload.title, body=payload.body,
+                author=payload.author, song_id=payload.song_id,
+                song_start_seconds=payload.song_start_seconds,
+                highlighted_line=payload.highlighted_line,
+                unlock_at=payload.unlock_at,
+                event_date=payload.event_date,
+                attachment_ids=tuple(payload.attachment_ids),
+            )
+        except ValueError as exc:
+            raise HTTPException(422, str(exc))
+        # Quien la crea ve su contenido; el flag `locked` refleja si ya está abierta.
+        return _note_json(NoteView(note=note, locked=note.is_locked()))
+
+    @app.get("/api/notes", dependencies=[Depends(require_token)])
+    def list_notes(kind: Optional[NoteKind] = None):
+        return [_note_json(v) for v in notes_uc.list_notes(kind)]
+
+    @app.get("/api/notes/{note_id}", dependencies=[Depends(require_token)])
+    def get_note(note_id: str):
+        view = notes_uc.get_note(note_id)
+        if not view:
+            raise HTTPException(404, "Nota no encontrada")
+        return _note_json(view)
+
+    @app.delete("/api/notes/{note_id}", status_code=204,
+                dependencies=[Depends(require_token)])
+    def delete_note(note_id: str):
+        if not notes_uc.delete_note(note_id):
+            raise HTTPException(404, "Nota no encontrada")
+        return Response(status_code=204)
+
+    @app.post("/api/media", status_code=201, dependencies=[Depends(require_token)])
+    async def upload_media(request: Request):
+        declared = request.headers.get("content-length")
+        if declared and declared.isdigit() and int(declared) > MAX_IMAGE_BYTES:
+            raise HTTPException(413, "Imagen demasiado grande (máx. 5 MB)")
+        data = await request.body()
+        try:
+            asset = notes_uc.upload_image(data)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc))
+        return {"id": asset.id, "content_type": asset.content_type,
+                "size_bytes": asset.size_bytes}
+
+    @app.get("/api/media/{asset_id}", dependencies=[Depends(require_token)])
+    def get_media(asset_id: str):
+        media = notes_uc.media
+        url = media.signed_url(asset_id)
+        if url:
+            return {"url": url, "expires_in": 300}
+        found = media.read(asset_id)
+        if not found:
+            raise HTTPException(404, "Imagen no encontrada")
+        data, mime = found
+        return Response(content=data, media_type=mime)
+
+    return app

@@ -1,0 +1,80 @@
+import { Images, Music, Plus } from "lucide-react";
+import { motion } from "motion/react";
+import type { Note } from "../api";
+import { usePlayer } from "../player";
+import { DeleteButton, Empty, Header, Photo, Problem, useApp, useNotes, useSong } from "../ui";
+
+const when = (n: Note) => n.event_date ?? n.created_at.slice(0, 10);
+const nice = (iso: string) =>
+  new Date(`${iso}T12:00:00`).toLocaleDateString("es", { day: "numeric", month: "long", year: "numeric" });
+
+function Moment({ note, reload }: { note: Note; reload: () => void }) {
+  const song = useSong(note.song_id);
+  const { play } = usePlayer();
+  return (
+    <motion.article
+      className="moment card"
+      initial={{ opacity: 0, y: 40, scale: 0.95 }}
+      whileInView={{ opacity: 1, y: 0, scale: 1 }}
+      viewport={{ once: true, amount: 0.2 }}
+      transition={{ type: "spring", stiffness: 80, damping: 16 }}
+    >
+      {note.attachment_ids.map((id) => (
+        <Photo key={id} id={id} />
+      ))}
+      <time>{nice(when(note))}</time>
+      <h2>{note.title}</h2>
+      {note.body && <p className="message">{note.body}</p>}
+      <div className="row">
+        {song && (
+          <button className="btn small grow" onClick={() => play(song, note.song_start_seconds ?? 0)}>
+            <Music size={15} /> <span className="clip">{song.title}</span>
+          </button>
+        )}
+        <span style={{ marginLeft: "auto" }}>
+          <DeleteButton id={note.id} onDone={reload} />
+        </span>
+      </div>
+    </motion.article>
+  );
+}
+
+export function Story() {
+  const { notes, error, loading, reload } = useNotes("moment");
+  const { compose } = useApp();
+  const sorted = [...notes].sort((a, b) => when(a).localeCompare(when(b)));
+
+  return (
+    <>
+      <Header
+        eyebrow="Momento a momento"
+        title="Nuestra historia"
+        action={
+          <button className="icon-btn" onClick={() => compose("moment")} aria-label="Agregar momento">
+            <Plus size={22} />
+          </button>
+        }
+      />
+      {error && <Problem message={error} />}
+      {!loading && !error && notes.length === 0 && (
+        <Empty
+          icon={Images}
+          title="Su historia empieza aquí"
+          text="Guarda el primer recuerdo con foto, fecha y canción."
+          action={
+            <button className="btn primary" onClick={() => compose("moment")}>
+              Agregar momento
+            </button>
+          }
+        />
+      )}
+      {sorted.length > 0 && (
+        <div className="timeline">
+          {sorted.map((n) => (
+            <Moment key={n.id} note={n} reload={reload} />
+          ))}
+        </div>
+      )}
+    </>
+  );
+}

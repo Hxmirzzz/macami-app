@@ -1,0 +1,10 @@
+title = "macami-app gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Archivos de ejemplo sin valores reales"
+paths = [
+  '''backend/\.env\.example''',
+]

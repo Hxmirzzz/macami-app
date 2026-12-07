@@ -1,0 +1,25 @@
+-- Esquema para el driver `supabase`. Ejecútalo en el SQL Editor de TU proyecto.
+-- RLS activado SIN políticas: la tabla solo es accesible con la clave
+-- service_role, que usa únicamente tu backend (nunca el navegador).
+
+create table if not exists public.notes (
+  id                  text primary key,
+  kind                text not null check (kind in ('dedication','open_when','moment')),
+  title               text not null,
+  body                text not null default '',
+  author              text not null default '',
+  song_id             text,
+  song_start_seconds  integer check (song_start_seconds is null or song_start_seconds >= 0),
+  highlighted_line    text,
+  unlock_at           timestamptz,
+  attachment_ids      text[] not null default '{}',
+  created_at          timestamptz not null default now(),
+  event_date          date
+);
+
+alter table public.notes enable row level security;
+
+-- Bucket PRIVADO para imágenes (sin acceso público; solo URLs firmadas).
+insert into storage.buckets (id, name, public)
+values ('macami-media', 'macami-media', false)
+on conflict (id) do nothing;

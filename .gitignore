@@ -48,3 +48,14 @@ htmlcov/
 .coverage.*
 coverage.xml
 *.cover
+# --- Datos privados y secretos (NUNCA al repo) ---
+.env
+.env.*
+!.env.example
+backend/data/
+data/
+uploads/
+*.db
+*.sqlite
+*.sqlite3
+node_modules/
