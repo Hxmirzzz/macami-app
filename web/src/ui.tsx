@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { api, type Kind, type LyricsData, type NewNote, type Note, type Song } from "./api";
 import { ClipPicker, DEFAULT_CLIP, PREVIEW } from "./clip";
 import { usePlayer } from "./player";
+import { youtubeId, YouTubeTrimmer } from "./youtube";
 
 export type Tab = "home" | "music" | "cards" | "story" | "games";
 
@@ -276,6 +277,11 @@ export function NoteComposer({ kind, note, onSaved }: { kind: Kind; note?: Note;
   const [author, setAuthor] = useState(note?.author ?? localStorage.getItem("macami_author") ?? "");
   const [date, setDate] = useState(initialDate);
   const [songId, setSongId] = useState(note?.song_id ?? null);
+  const [videoId, setVideoId] = useState(note?.youtube_id ?? null);
+  const [source, setSource] = useState<"youtube" | "deezer">(note?.song_id ? "deezer" : "youtube");
+  const [videoStart, setVideoStart] = useState(note?.youtube_id ? (note.song_start_seconds ?? 0) : 0);
+  const [videoLength, setVideoLength] = useState(note?.youtube_id ? (note.clip_seconds ?? 0) : DEFAULT_CLIP);
+  const [link, setLink] = useState("");
   const [picked, setPicked] = useState<Song | null>(null);
   const loaded = useSong(picked ? null : songId);
   const song = picked ?? loaded;
@@ -297,6 +303,17 @@ export function NoteComposer({ kind, note, onSaved }: { kind: Kind; note?: Note;
       alive = false;
     };
   }, [songId, kind]);
+
+  const chooseLink = (value: string) => {
+    setLink(value);
+    const id = youtubeId(value);
+    if (!id) return;
+    setVideoId(id);
+    setVideoStart(0);
+    setVideoLength(DEFAULT_CLIP);
+    chooseSong(null);
+    setLink("");
+  };
 
   const chooseSong = (next: Song | null) => {
     setPicked(next);
@@ -321,9 +338,11 @@ export function NoteComposer({ kind, note, onSaved }: { kind: Kind; note?: Note;
         title: title.trim(),
         body,
         author,
-        song_id: songId,
-        song_start_seconds: songId ? start : null,
-        clip_seconds: songId ? length : null,
+        // Una nota lleva una sola canción: video de YouTube o fragmento de Deezer.
+        song_id: videoId ? null : songId,
+        song_start_seconds: videoId ? videoStart : songId ? start : null,
+        clip_seconds: videoId ? videoLength : songId ? length : null,
+        youtube_id: videoId ?? (note?.youtube_id ? "" : null),
         highlighted_line: line || null,
         attachment_ids: attachments,
         unlock_at:
@@ -382,7 +401,49 @@ export function NoteComposer({ kind, note, onSaved }: { kind: Kind; note?: Note;
 
       <div className="stack">
         <h3>Canción</h3>
-        {songId && !song ? (
+        {!videoId && !songId && (
+          <div className="clip-options wide" role="group" aria-label="Origen de la canción">
+            <button type="button" className={source === "youtube" ? "on" : ""} onClick={() => setSource("youtube")}>
+              YouTube (completa)
+            </button>
+            <button type="button" className={source === "deezer" ? "on" : ""} onClick={() => setSource("deezer")}>
+              Buscar (30 s)
+            </button>
+          </div>
+        )}
+        {videoId ? (
+          <>
+            <YouTubeTrimmer
+              videoId={videoId}
+              start={videoStart}
+              length={videoLength}
+              onChange={(s, l) => {
+                setVideoStart(s);
+                setVideoLength(l);
+              }}
+            />
+            <button type="button" className="link" onClick={() => setVideoId(null)}>
+              Cambiar canción
+            </button>
+            {kind === "dedication" && (
+              <label>
+                Frase que quieres dedicar (opcional)
+                <input value={line} maxLength={300} placeholder="Escribe la frase de la canción" onChange={(e) => setLine(e.target.value)} />
+              </label>
+            )}
+          </>
+        ) : !songId && source === "youtube" ? (
+          <>
+            <label>
+              Pega el enlace de YouTube
+              <input type="url" inputMode="url" value={link} placeholder="https://youtu.be/…" onChange={(e) => chooseLink(e.target.value)} />
+            </label>
+            {link && <p className="auth-error">Ese enlace no parece de un video de YouTube.</p>}
+            <a className="link" href="https://www.youtube.com" target="_blank" rel="noreferrer">
+              Abrir YouTube para copiar el enlace
+            </a>
+          </>
+        ) : songId && !song ? (
           <p className="muted">Cargando la canción…</p>
         ) : song ? (
           <>

@@ -356,3 +356,20 @@ def test_audio_supports_ranges(tmp_path, header, status, body, content_range):
     r = c.get("/api/songs/1/audio", headers={"Range": header})
     assert (r.status_code, r.content) == (status, body)
     assert r.headers.get("content-range") == content_range
+
+
+def test_youtube_song_is_saved_validated_and_hidden_while_locked(tmp_path):
+    c = make_client(tmp_path)
+    body = {"kind": "open_when", "title": "Video", "youtube_id": "M7lc1UVf-VE",
+            "song_start_seconds": 95, "clip_seconds": 0, "unlock_at": "2999-01-01T00:00:00Z"}
+    created = c.post("/api/notes", headers=AUTH, json=body)
+    assert created.status_code == 201
+    note_id = created.json()["id"]
+    mine = c.get(f"/api/notes/{note_id}", headers=AUTH).json()
+    assert (mine["youtube_id"], mine["song_start_seconds"], mine["clip_seconds"]) == ("M7lc1UVf-VE", 95, 0)
+    assert c.get(f"/api/notes/{note_id}", headers=partner(c)).json()["youtube_id"] is None
+
+    bad = {**body, "youtube_id": "<script>xxx"}
+    assert c.post("/api/notes", headers=AUTH, json=bad).status_code == 422
+    removed = c.put(f"/api/notes/{note_id}", headers=AUTH, json={**body, "youtube_id": ""})
+    assert removed.json()["youtube_id"] is None

@@ -27,7 +27,8 @@ CREATE TABLE IF NOT EXISTS notes (
     attachment_ids TEXT NOT NULL DEFAULT '[]',
     created_at TEXT NOT NULL,
     event_date TEXT,
-    clip_seconds INTEGER
+    clip_seconds INTEGER,
+    youtube_id TEXT
 )
 """
 
@@ -48,7 +49,8 @@ class SqliteNoteRepository(NoteRepository):
             self._conn.execute(_SCHEMA)
             # Bases creadas por versiones anteriores: añade las columnas nuevas.
             existing = {r["name"] for r in self._conn.execute("PRAGMA table_info(notes)")}
-            for column, kind in (("event_date", "TEXT"), ("clip_seconds", "INTEGER")):
+            for column, kind in (("event_date", "TEXT"), ("clip_seconds", "INTEGER"),
+                                 ("youtube_id", "TEXT")):
                 if column not in existing:
                     self._conn.execute(f"ALTER TABLE notes ADD COLUMN {column} {kind}")
             self._conn.commit()
@@ -62,7 +64,7 @@ class SqliteNoteRepository(NoteRepository):
     def _write(self, verb: str, note: Note) -> None:
         with self._lock:
             self._conn.execute(
-                f"{verb} INTO notes VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                f"{verb} INTO notes VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     note.id, note.kind.value, note.title, note.body, note.author,
                     note.song_id, note.song_start_seconds, note.highlighted_line,
@@ -71,6 +73,7 @@ class SqliteNoteRepository(NoteRepository):
                     note.created_at.isoformat(),
                     note.event_date.isoformat() if note.event_date else None,
                     note.clip_seconds,
+                    note.youtube_id,
                 ),
             )
             self._conn.commit()
@@ -117,4 +120,5 @@ class SqliteNoteRepository(NoteRepository):
             created_at=_dt(row["created_at"]),
             event_date=date.fromisoformat(row["event_date"]) if row["event_date"] else None,
             clip_seconds=row["clip_seconds"],
+            youtube_id=row["youtube_id"],
         )

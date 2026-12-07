@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Note } from "../api";
 import { usePlayer } from "../player";
+import { YouTubeClip } from "../youtube";
 import { Empty, NoteActions, Photo, Problem, useApp, useNotes, useSeen, useSong } from "../ui";
 
 function Envelope({ note, onClose }: { note: Note; onClose: () => void }) {
@@ -72,6 +73,9 @@ function Envelope({ note, onClose }: { note: Note; onClose: () => void }) {
                 {playing ? <Pause size={18} /> : <Play size={18} />}
               </button>
             </div>
+          )}
+          {note.youtube_id && (
+            <YouTubeClip videoId={note.youtube_id} start={note.song_start_seconds ?? 0} length={note.clip_seconds ?? 0} autoplay />
           )}
           {note.highlighted_line && (
             <motion.p className="dedicated-line" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: 0.8 }}>

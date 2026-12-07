@@ -1,7 +1,9 @@
 import { Images, Music, Plus } from "lucide-react";
 import { motion } from "motion/react";
+import { useState } from "react";
 import type { Note } from "../api";
 import { usePlayer } from "../player";
+import { YouTubeClip } from "../youtube";
 import { Empty, Header, NoteActions, Photo, Problem, useApp, useNotes, useSong } from "../ui";
 
 const when = (n: Note) => n.event_date ?? n.created_at.slice(0, 10);
@@ -11,6 +13,7 @@ const nice = (iso: string) =>
 function Moment({ note, reload }: { note: Note; reload: () => void }) {
   const song = useSong(note.song_id);
   const { play } = usePlayer();
+  const [video, setVideo] = useState(false);
   return (
     <motion.article
       className="moment card"
@@ -25,7 +28,15 @@ function Moment({ note, reload }: { note: Note; reload: () => void }) {
       <time>{nice(when(note))}</time>
       <h2>{note.title}</h2>
       {note.body && <p className="message">{note.body}</p>}
+      {video && note.youtube_id && (
+        <YouTubeClip videoId={note.youtube_id} start={note.song_start_seconds ?? 0} length={note.clip_seconds ?? 0} autoplay />
+      )}
       <div className="row">
+        {note.youtube_id && (
+          <button className="btn small" onClick={() => setVideo(!video)}>
+            <Music size={15} /> {video ? "Ocultar" : "Nuestra canción"}
+          </button>
+        )}
         {song && (
           <button className="btn small grow" onClick={() => play(song, note.song_start_seconds ?? 0, note.clip_seconds ?? undefined)}>
             <Music size={15} /> <span className="clip">{song.title}</span>

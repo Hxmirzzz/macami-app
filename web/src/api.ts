@@ -23,6 +23,7 @@ export type Note = {
   unlock_at: string | null;
   event_date: string | null;
   clip_seconds: number | null;
+  youtube_id: string | null;
   attachment_ids: string[];
   created_at: string;
   locked: boolean;

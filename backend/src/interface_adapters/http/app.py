@@ -48,7 +48,10 @@ REQUESTS_PER_MINUTE = 300
 
 CONTENT_SECURITY_POLICY = "; ".join([
     "default-src 'self'",
-    "img-src 'self' data: blob: https://*.dzcdn.net https://*.supabase.co",
+    # Reproductor oficial de YouTube para dedicar canciones completas.
+    "script-src 'self' https://www.youtube.com",
+    "frame-src https://www.youtube-nocookie.com https://www.youtube.com",
+    "img-src 'self' data: blob: https://*.dzcdn.net https://*.supabase.co https://i.ytimg.com",
     "style-src 'self' 'unsafe-inline'",
     "font-src 'self' data:",
     "object-src 'none'",
@@ -122,7 +125,8 @@ class NoteIn(BaseModel):
     highlighted_line: Optional[str] = Field(default=None, max_length=300)
     unlock_at: Optional[datetime] = None
     event_date: Optional[date] = None
-    clip_seconds: Optional[int] = Field(default=None, ge=15, le=30)
+    clip_seconds: Optional[int] = Field(default=None, ge=0, le=30)
+    youtube_id: Optional[str] = Field(default=None, max_length=11)
     attachment_ids: List[str] = Field(default_factory=list, max_length=10)
 
 
@@ -138,6 +142,7 @@ def _note_json(view: NoteView) -> dict:
         "event_date": n.event_date.isoformat() if n.event_date else None,
         "created_at": n.created_at.isoformat(),
         "clip_seconds": n.clip_seconds,
+        "youtube_id": n.youtube_id or None,
         "locked": view.locked,
     }
 
@@ -198,7 +203,7 @@ def create_app(
             response.headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY
             response.headers["Strict-Transport-Security"] = "max-age=31536000"
         response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         if request.url.path.startswith(("/api/notes", "/api/media", "/api/auth", "/api/invites",
                                         "/api/register", "/api/profile")):
             response.headers["Cache-Control"] = "no-store"

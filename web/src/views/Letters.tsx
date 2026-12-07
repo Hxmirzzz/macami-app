@@ -3,6 +3,7 @@ import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import type { Note } from "../api";
 import { usePlayer } from "../player";
+import { YouTubeClip } from "../youtube";
 import { Empty, NoteActions, Photo, Problem, Sheet, useApp, useNotes, useSeen, useSong } from "../ui";
 
 function countdown(ms: number) {
@@ -23,6 +24,7 @@ function Content({ note }: { note: Note }) {
       ))}
       <p className="message">{note.body}</p>
       {note.author && <p className="signature">con amor, {note.author}</p>}
+      {note.youtube_id && <YouTubeClip videoId={note.youtube_id} start={note.song_start_seconds ?? 0} length={note.clip_seconds ?? 0} />}
       {song && (
         <button className="btn primary block" onClick={() => play(song, note.song_start_seconds ?? 0, note.clip_seconds ?? undefined)}>
           <Play size={18} /> Escuchar {song.title}

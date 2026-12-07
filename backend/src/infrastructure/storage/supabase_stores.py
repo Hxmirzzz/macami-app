@@ -107,9 +107,11 @@ class SupabaseNoteRepository(_SupabaseBase, NoteRepository):
 
     @staticmethod
     def _to_row(n: Note) -> dict:
-        clip = {"clip_seconds": n.clip_seconds} if n.clip_seconds else {}
+        # Columnas nuevas: solo se envían si tienen valor (0 y "" cuentan).
+        extra = {k: v for k, v in (("clip_seconds", n.clip_seconds),
+                                   ("youtube_id", n.youtube_id)) if v is not None}
         return {
-            **clip,
+            **extra,
             "id": n.id, "kind": n.kind.value, "title": n.title, "body": n.body,
             "author": n.author, "song_id": n.song_id,
             "song_start_seconds": n.song_start_seconds,
@@ -135,6 +137,7 @@ class SupabaseNoteRepository(_SupabaseBase, NoteRepository):
             created_at=dt(row["created_at"]),
             event_date=date.fromisoformat(row["event_date"]) if row.get("event_date") else None,
             clip_seconds=row.get("clip_seconds"),
+            youtube_id=row.get("youtube_id"),
         )
 
 
