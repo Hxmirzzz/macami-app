@@ -1,76 +1,124 @@
+import "@fontsource-variable/fraunces";
+import "@fontsource-variable/plus-jakarta-sans";
+import { Gamepad2, Heart, Images, Mail, Music, Pause, Play, type LucideIcon } from "lucide-react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { getToken } from "./api";
+import type { Kind } from "./api";
 import { PlayerProvider, usePlayer } from "./player";
-import { Background } from "./Scene";
 import "./styles.css";
-import { Dedications } from "./views/Dedications";
+import { AppContext, NoteComposer, Sheet, type Tab } from "./ui";
+import { Cards } from "./views/Cards";
 import { Games } from "./views/Games";
-import { Letters } from "./views/Letters";
-import { PlayerView } from "./views/PlayerView";
+import { Home } from "./views/Home";
+import { Music as MusicView, NowPlaying } from "./views/PlayerView";
 import { Settings } from "./views/Settings";
 import { Story } from "./views/Story";
 
-const TABS = {
-  player: ["Música", PlayerView],
-  dedications: ["Dedicatorias", Dedications],
-  story: ["Historia", Story],
-  letters: ["Abrir cuando", Letters],
-  games: ["Juegos", Games],
-  settings: ["Ajustes", Settings],
-} as const;
+const TABS: Record<Tab, [string, LucideIcon, () => React.ReactNode]> = {
+  home: ["Inicio", Heart, Home],
+  music: ["Música", Music, MusicView],
+  cards: ["Cartas", Mail, Cards],
+  story: ["Historia", Images, Story],
+  games: ["Juegos", Gamepad2, Games],
+};
 
-type Tab = keyof typeof TABS;
+const TITLES: Record<Kind, string> = { dedication: "Nueva dedicatoria", open_when: "Carta para después", moment: "Nuevo momento" };
 
-function MiniPlayer() {
+function MiniPlayer({ onOpen }: { onOpen: () => void }) {
   const { song, playing, toggle } = usePlayer();
   if (!song) return null;
   return (
-    <motion.div className="mini" initial={{ y: 80 }} animate={{ y: 0 }}>
-      <span>
-        <strong>{song.title}</strong>
-        <small>{song.artist}</small>
-      </span>
-      <button onClick={toggle}>{playing ? "Pausa" : "Play"}</button>
+    <motion.div className="mini" initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }}>
+      <button className="mini-info" onClick={onOpen} aria-label="Abrir reproductor">
+        {song.cover_url && <img className={playing ? "cover spin" : "cover"} src={song.cover_url} alt="" />}
+        <span className="grow">
+          <strong className="clip">{song.title}</strong>
+          <small className="clip">{song.artist}</small>
+        </span>
+      </button>
+      <button className="icon-btn" onClick={toggle} aria-label={playing ? "Pausar" : "Reproducir"}>
+        {playing ? <Pause size={20} /> : <Play size={20} />}
+      </button>
     </motion.div>
   );
 }
 
 function App() {
-  const [tab, setTab] = useState<Tab>(() =>
-    location.hash.startsWith("#nota=") ? "dedications" : getToken() ? "player" : "settings",
-  );
-  const View = TABS[tab][1];
+  const [tab, setTab] = useState<Tab>(() => (location.hash.startsWith("#nota=") ? "cards" : "home"));
+  const [composing, setComposing] = useState<{ kind: Kind; title: string } | null>(null);
+  const [settings, setSettings] = useState(false);
+  const [player, setPlayer] = useState(false);
+  const [version, setVersion] = useState(0);
+  const View = TABS[tab][2];
+
+  const go = (next: Tab) => {
+    setTab(next);
+    window.scrollTo({ top: 0 });
+  };
+
   return (
-    <MotionConfig reducedMotion="user">
-      <Background />
-      <header className="top">
-        <h1>Macami ♥</h1>
-        <nav>
-          {(Object.keys(TABS) as Tab[]).map((key) => (
-            <button key={key} className={key === tab ? "tab on" : "tab"} onClick={() => setTab(key)}>
-              {TABS[key][0]}
-              {key === tab && <motion.i layoutId="underline" />}
-            </button>
-          ))}
-        </nav>
-      </header>
-      <main>
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={tab}
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -20 }}
-            transition={{ duration: 0.25 }}
-          >
-            <View />
-          </motion.div>
-        </AnimatePresence>
-      </main>
-      {tab !== "player" && <MiniPlayer />}
-    </MotionConfig>
+    <AppContext.Provider
+      value={{
+        go,
+        version,
+        compose: (kind, title = "") => setComposing({ kind, title }),
+        openSettings: () => setSettings(true),
+        openPlayer: () => setPlayer(true),
+      }}
+    >
+      <MotionConfig reducedMotion="user">
+        <div className="app">
+          <AnimatePresence mode="wait">
+            <motion.main
+              key={tab}
+              className="screen"
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+            >
+              <View />
+            </motion.main>
+          </AnimatePresence>
+        </div>
+
+        <div className="dock">
+          <MiniPlayer onOpen={() => setPlayer(true)} />
+          <nav className="nav">
+            {(Object.keys(TABS) as Tab[]).map((key) => {
+              const [label, Icon] = TABS[key];
+              return (
+                <button key={key} className={key === tab ? "on" : ""} aria-current={key === tab ? "page" : undefined} onClick={() => go(key)}>
+                  {key === tab && <motion.i layoutId="pill" />}
+                  <Icon size={21} />
+                  {label}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        <Sheet open={composing !== null} title={composing ? TITLES[composing.kind] : ""} onClose={() => setComposing(null)}>
+          {composing && (
+            <NoteComposer
+              kind={composing.kind}
+              initialTitle={composing.title}
+              onSaved={() => {
+                setComposing(null);
+                setVersion((v) => v + 1);
+              }}
+            />
+          )}
+        </Sheet>
+        <Sheet open={player} title="Sonando" full onClose={() => setPlayer(false)}>
+          <NowPlaying />
+        </Sheet>
+        <Sheet open={settings} title="Ajustes" onClose={() => setSettings(false)}>
+          <Settings onConnected={() => setVersion((v) => v + 1)} />
+        </Sheet>
+      </MotionConfig>
+    </AppContext.Provider>
   );
 }
 

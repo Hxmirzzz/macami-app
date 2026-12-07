@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { api, getToken, setToken } from "../api";
 
-export function Settings() {
+export function Settings({ onConnected }: { onConnected: () => void }) {
   const [value, setValue] = useState(getToken());
   const [status, setStatus] = useState("");
 
@@ -13,14 +13,14 @@ export function Settings() {
     try {
       await api.notes();
       setStatus("Conectado. Ya puedes usar tus recuerdos.");
+      onConnected();
     } catch (err) {
       setStatus((err as Error).message);
     }
   };
 
   return (
-    <form className="panel composer" onSubmit={save}>
-      <h2>Ajustes</h2>
+    <form className="composer" onSubmit={save}>
       <p className="muted">
         La clave es el valor de <code>MACAMI_API_TOKEN</code> de tu archivo <code>backend/.env</code>. Se guarda solo en este
         navegador.
@@ -29,12 +29,10 @@ export function Settings() {
         Clave privada
         <input type="password" autoComplete="off" value={value} onChange={(e) => setValue(e.target.value)} />
       </label>
-      <div className="row">
-        <button className="primary" type="submit">
-          Guardar y probar
-        </button>
-        <span role="status">{status}</span>
-      </div>
+      <button className="btn primary block" type="submit">
+        Guardar y probar
+      </button>
+      <p role="status" className="muted">{status}</p>
     </form>
   );
 }

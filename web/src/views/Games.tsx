@@ -2,7 +2,7 @@ import { motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { api, type Song } from "../api";
 import { usePlayer } from "../player";
-import { useNotes } from "../ui";
+import { Header, Problem, useNotes } from "../ui";
 
 const shuffle = <T,>(list: T[]) => {
   const a = [...list];
@@ -30,7 +30,7 @@ function Quiz({ pool }: { pool: Song[] }) {
   };
 
   return (
-    <div className="panel">
+    <div className="card stack">
       <h3>Adivina la canción en 5 segundos</h3>
       <p className="muted">
         Aciertos: {score.ok} de {score.total}
@@ -39,18 +39,18 @@ function Quiz({ pool }: { pool: Song[] }) {
         <p className="muted">Cargando canciones…</p>
       ) : (
         <>
-          <div className="row">
-            <button className="primary" onClick={next}>
+          <div className="row wrap">
+            <button className="btn primary" onClick={next}>
               {round ? "Siguiente" : "Empezar"}
             </button>
-            {round && <button onClick={() => play(round.answer, 0, 5)}>Repetir audio</button>}
+            {round && <button className="btn" onClick={() => play(round.answer, 0, 5)}>Repetir audio</button>}
           </div>
           <div className="options">
             {round?.options.map((o) => (
               <button
                 key={o.id}
                 disabled={Boolean(picked)}
-                className={picked && o.id === round.answer.id ? "right-answer" : picked === o.id ? "wrong-answer" : ""}
+                className={picked && o.id === round.answer.id ? "option good" : picked === o.id ? "option bad" : "option"}
                 onClick={() => {
                   setPicked(o.id);
                   setScore((s) => ({ ok: s.ok + (o.id === round.answer.id ? 1 : 0), total: s.total + 1 }));
@@ -106,37 +106,38 @@ export function Games() {
   const max = Math.max(1, ...Object.values(months));
 
   return (
-    <section>
-      <h2>Juegos y nosotros en números</h2>
-      {error && <p className="error">{error}</p>}
+    <>
+      <Header eyebrow="Para jugar juntos" title="Juegos" />
+      {error && <Problem message={error} />}
       {today && (
-        <div className="panel row song-chip">
-          {today.cover_url && <img src={today.cover_url} alt="" />}
-          <span>
+        <div className="card row">
+          {today.cover_url && <img className="cover" src={today.cover_url} alt="" />}
+          <span className="grow">
             <small>Canción del día</small>
-            <strong>{today.title}</strong>
-            <small>{today.artist}</small>
+            <strong className="clip" style={{ display: "block" }}>{today.title}</strong>
+            <small className="clip">{today.artist}</small>
           </span>
-          <button className="primary" onClick={() => play(today)}>
+          <button className="btn primary small" onClick={() => play(today)}>
             Escuchar
           </button>
         </div>
       )}
       <Quiz pool={pool} />
-      <div className="grid stats">
+      <h2>Nosotros en números</h2>
+      <div className="stats">
         {[
           ["Dedicatorias", count("dedication")],
           ["Momentos", count("moment")],
           ["Cartas", count("open_when")],
           ["Artista #1", topArtist ?? "—"],
         ].map(([label, value]) => (
-          <motion.div key={label} className="card stat" whileInView={{ scale: [0.8, 1.05, 1] }} viewport={{ once: true }}>
+          <motion.div key={label} className="card" whileInView={{ scale: [0.8, 1.05, 1] }} viewport={{ once: true }}>
             <small>{label}</small>
             <strong>{value}</strong>
           </motion.div>
         ))}
       </div>
-      <div className="panel">
+      <div className="card stack">
         <h3>Recuerdos creados por mes</h3>
         {Object.entries(months)
           .sort()
@@ -148,6 +149,6 @@ export function Games() {
             </div>
           ))}
       </div>
-    </section>
+    </>
   );
 }

@@ -1,93 +1,98 @@
+import { Lock, MailOpen, Play } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import type { Note } from "../api";
 import { usePlayer } from "../player";
-import { DeleteButton, NoteComposer, Photo, useNotes, useSong } from "../ui";
+import { DeleteButton, Empty, Photo, Problem, Sheet, useApp, useNotes, useSong } from "../ui";
 
 function countdown(ms: number) {
   const s = Math.max(0, Math.floor(ms / 1000));
-  return `${Math.floor(s / 86400)} d ${Math.floor((s % 86400) / 3600)} h ${Math.floor((s % 3600) / 60)} min ${s % 60} s`;
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return d > 0 ? `${d} d ${h} h` : `${h} h ${m} min ${s % 60} s`;
 }
 
-function Letter({ note, now, reload }: { note: Note; now: number; reload: () => void }) {
-  const [flipped, setFlipped] = useState(false);
+function Content({ note }: { note: Note }) {
   const song = useSong(note.song_id);
   const { play } = usePlayer();
+  return (
+    <div className="stack">
+      {note.attachment_ids.map((id) => (
+        <Photo key={id} id={id} />
+      ))}
+      <p className="message">{note.body}</p>
+      {note.author && <p className="signature">con amor, {note.author}</p>}
+      {song && (
+        <button className="btn primary block" onClick={() => play(song, note.song_start_seconds ?? 0)}>
+          <Play size={18} /> Escuchar {song.title}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Tile({ note, now, reload, onOpen }: { note: Note; now: number; reload: () => void; onOpen: () => void }) {
+  const [shake, setShake] = useState(0);
   const remaining = note.unlock_at ? new Date(note.unlock_at).getTime() - now : 0;
+  const due = note.locked && remaining <= 0;
 
   useEffect(() => {
-    if (note.locked && remaining <= 0) reload();
-  }, [note.locked, remaining <= 0, reload]);
+    if (due) reload();
+  }, [due, reload]);
 
   return (
-    <motion.div className="flip" layout>
-      <motion.div className="flip-inner" animate={{ rotateY: flipped ? 180 : 0 }} transition={{ type: "spring", stiffness: 80, damping: 14 }}>
-        <div className="face card" inert={flipped}>
-          <button
-            className="open-card"
-            onClick={() => !note.locked && setFlipped(true)}
-            aria-disabled={note.locked}
-          >
-            <span className="big">{note.locked ? "🔒" : "💌"}</span>
-            <strong>{note.title}</strong>
-            <small>{note.locked ? `Se abre en ${countdown(remaining)}` : "Toca para abrir"}</small>
-          </button>
-          <DeleteButton id={note.id} onDone={reload} />
-        </div>
-        <div className="face back card" inert={!flipped}>
-          <div className="scroll">
-            <p className="message">{note.body}</p>
-            {note.attachment_ids.map((id) => (
-              <Photo key={id} id={id} />
-            ))}
-            {note.author && <p className="signature">— {note.author}</p>}
-          </div>
-          <div className="row">
-            {song && <button onClick={() => play(song, note.song_start_seconds ?? 0)}>♪ Escuchar</button>}
-            <button className="ghost" onClick={() => setFlipped(false)}>
-              Cerrar
-            </button>
-          </div>
-        </div>
-      </motion.div>
+    <motion.div
+      key={shake}
+      className={note.locked ? "tile locked" : "tile"}
+      animate={shake ? { x: [0, -8, 8, -5, 5, 0] } : { x: 0 }}
+    >
+      <button className="tile-open" onClick={() => (note.locked ? setShake((s) => s + 1) : onOpen())}>
+        <span className="tile-art">{note.locked ? <Lock size={30} /> : <MailOpen size={32} />}</span>
+        <span>
+          <strong>{note.title}</strong>
+          <small>{note.locked ? `Se abre en ${countdown(remaining)}` : "Toca para abrir"}</small>
+        </span>
+      </button>
+      <DeleteButton id={note.id} onDone={reload} />
     </motion.div>
   );
 }
 
 export function Letters() {
   const { notes, error, loading, reload } = useNotes("open_when");
-  const [writing, setWriting] = useState(false);
+  const { compose } = useApp();
   const [now, setNow] = useState(Date.now());
+  const [selected, setSelected] = useState<Note | null>(null);
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, []);
 
+  if (error) return <Problem message={error} />;
   return (
-    <section>
-      <header className="row spread">
-        <h2>Abrir cuando…</h2>
-        <button className="primary" onClick={() => setWriting(!writing)}>
-          {writing ? "Cancelar" : "Nueva carta"}
-        </button>
-      </header>
-      {writing && (
-        <NoteComposer
-          kind="open_when"
-          onSaved={() => {
-            setWriting(false);
-            reload();
-          }}
+    <>
+      {!loading && notes.length === 0 && (
+        <Empty
+          icon={Lock}
+          title="Cartas para después"
+          text="Déjale palabras para cuando te extrañe o para una fecha especial."
+          action={
+            <button className="btn primary" onClick={() => compose("open_when")}>
+              Escribir una carta
+            </button>
+          }
         />
       )}
-      {error && <p className="error">{error}</p>}
-      {!loading && !error && notes.length === 0 && <p className="muted">Deja una carta para más adelante.</p>}
-      <div className="grid">
+      <div className="tiles">
         {notes.map((n) => (
-          <Letter key={n.id} note={n} now={now} reload={reload} />
+          <Tile key={n.id} note={n} now={now} reload={reload} onOpen={() => setSelected(n)} />
         ))}
       </div>
-    </section>
+      <Sheet open={selected !== null} title={selected?.title ?? ""} onClose={() => setSelected(null)}>
+        {selected && <Content note={selected} />}
+      </Sheet>
+    </>
   );
 }
