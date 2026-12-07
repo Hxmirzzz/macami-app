@@ -32,6 +32,15 @@ MESSAGES = {
 Sender = Callable[[dict, dict, str], bool]
 
 
+def service_name(endpoint: str) -> str:
+    host = urlparse(endpoint).hostname or ""
+    for suffix, name in (("googleapis.com", "Google"), ("apple.com", "Apple"),
+                         ("mozilla.com", "Firefox"), ("windows.com", "Windows")):
+        if host.endswith(suffix):
+            return name
+    return "otro servicio"
+
+
 def is_push_endpoint(url: str) -> bool:
     parsed = urlparse(url)
     host = parsed.hostname or ""
@@ -83,24 +92,31 @@ class ManageNotificationsUseCase:
     def forget_all(self) -> None:
         self._state.delete("push_devices")
 
-    def notify(self, body: str) -> int:
+    def deliver(self, body: str) -> List[dict]:
+        """Envía y cuenta qué respondió el servicio de cada dispositivo."""
         devices = self._devices()
         if not devices:
-            return 0
+            return []
         private = self._keys()["private"]
         payload = {"title": "Macami ♥", "body": body, "url": "/"}
-        sent, gone = 0, []
+        report, gone = [], []
         for device in devices:
+            result = {"service": service_name(device["endpoint"]), "ok": False, "detail": ""}
             try:
-                if self._send(device, payload, private):
-                    sent += 1
-                else:
+                result["ok"] = self._send(device, payload, private)
+                if not result["ok"]:
                     gone.append(device["endpoint"])
-            except Exception:  # un dispositivo con problemas no frena a los demás
-                continue
+                    result["detail"] = "el celular se dio de baja; actívalos otra vez"
+            except Exception as exc:  # un dispositivo con problemas no frena a los demás
+                status = getattr(getattr(exc, "response", None), "status_code", None)
+                result["detail"] = f"error {status}" if status else type(exc).__name__
+            report.append(result)
         for endpoint in gone:
             self.unsubscribe(endpoint)
-        return sent
+        return report
+
+    def notify(self, body: str) -> int:
+        return sum(1 for r in self.deliver(body) if r["ok"])
 
     def notify_new_note(self, kind: NoteKind) -> int:
         return self.notify(MESSAGES[kind])

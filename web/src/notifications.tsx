@@ -107,7 +107,20 @@ export function NotificationsCard({ dismissable = false }: { dismissable?: boole
             <Bell size={18} /> {busy ? "Activando…" : "Activar avisos"}
           </button>
         ))}
-      {status && <p className="auth-error" role="alert">{status}</p>}
+      {state === "on" && (
+        <button
+          className="btn outline block"
+          onClick={() =>
+            void navigator.serviceWorker.ready
+              .then((r) => r.showNotification("Macami ♥", { body: "Así se verán tus avisos", icon: "/icon-192.png" }))
+              .then(() => setStatus("Enviado. Si no lo ves, el celular está bloqueando las notificaciones."))
+              .catch((e: Error) => setStatus(e.message))
+          }
+        >
+          Probar en este celular
+        </button>
+      )}
+      {status && <p className="muted" role="status">{status}</p>}
     </div>
   );
 }
@@ -133,7 +146,17 @@ export function NotificationStatus() {
         onClick={() =>
           api
             .pushTest()
-            .then((r) => setStatus(r.sent ? "Aviso enviado." : "No se pudo entregar el aviso."))
+            .then((r) =>
+              setStatus(
+                r.results
+                  .map((d) =>
+                    d.ok
+                      ? `${d.service} aceptó el aviso. Si no aparece, revisa las notificaciones de ese celular.`
+                      : `${d.service} no lo entregó: ${d.detail}.`,
+                  )
+                  .join(" ") || "Ningún celular tiene los avisos activados.",
+              ),
+            )
             .catch((e: Error) => setStatus(e.message))
         }
       >

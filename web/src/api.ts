@@ -98,7 +98,7 @@ export const api = {
   pushSubscribe: (subscription: PushSubscriptionJSON) => request("/push/subscribe", json("POST", subscription), true),
   pushUnsubscribe: (endpoint: string) => request("/push/unsubscribe", json("POST", { endpoint }), true),
   pushStatus: (): Promise<{ devices: number }> => request("/push/status", {}, true).then((r) => r.json()),
-  pushTest: (): Promise<{ sent: number }> => request("/push/test", { method: "POST" }, true).then((r) => r.json()),
+  pushTest: (): Promise<{ sent: number; results: { service: string; ok: boolean; detail: string }[] }> => request("/push/test", { method: "POST" }, true).then((r) => r.json()),
   createNote: (note: NewNote): Promise<Note> => request("/notes", json("POST", note), true).then((r) => r.json()),
   updateNote: (id: string, note: NewNote): Promise<Note> =>
     request(`/notes/${id}`, json("PUT", note), true).then((r) => r.json()),

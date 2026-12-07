@@ -323,7 +323,8 @@ def create_app(
 
     @app.post("/api/push/test", dependencies=[Depends(require_admin)])
     def push_test():
-        return {"sent": notifications.notify("Aviso de prueba: tienes algo especial 💗")}
+        results = notifications.deliver("Aviso de prueba: tienes algo especial 💗")
+        return {"sent": sum(1 for r in results if r["ok"]), "results": results}
 
     def announce(kind: NoteKind) -> None:
         try:

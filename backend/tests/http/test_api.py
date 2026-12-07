@@ -486,7 +486,8 @@ def test_dead_devices_and_removed_account_are_forgotten(tmp_path):
     c, _ = app_with_push(tmp_path, result=False)
     her = partner(c)
     c.post("/api/push/subscribe", headers=her, json=DEVICE)
-    assert c.post("/api/push/test", headers=AUTH).json() == {"sent": 0}
+    report = c.post("/api/push/test", headers=AUTH).json()
+    assert report["sent"] == 0 and "dio de baja" in report["results"][0]["detail"]
     assert c.get("/api/push/status", headers=AUTH).json() == {"devices": 0}
     c.post("/api/push/subscribe", headers=her, json=DEVICE)
     c.delete("/api/partner", headers=AUTH)
@@ -516,6 +517,27 @@ def test_real_webpush_encrypts_and_signs():
     url, data, headers = calls[0]
     assert b"hola" not in data  # va cifrado de extremo a extremo
     assert public in str(headers) and private not in str(headers)
+    assert {k.lower(): v for k, v in headers.items()}["urgency"] == "high"
 
     Response.status_code = 410
     assert send_push(device, {"body": "hola"}, private, session=Session()) is False
+
+
+def test_push_test_reports_the_service_error(tmp_path):
+    class Rejected(Exception):
+        class response:
+            status_code = 403
+
+    def sender(device, payload, private):
+        raise Rejected()
+
+    uc = ManageNotesUseCase(SqliteNoteRepository(tmp_path / "t.db"),
+                            LocalMediaStorage(tmp_path / "up"))
+    c = TestClient(create_app(FakeSongs(), FakeLyrics(), uc, CONFIG,
+                              state=MemoryState(), push_sender=sender))
+    AUTH.update(bearer(c, ADMIN_PWD))
+    c.post("/api/push/subscribe", headers=partner(c), json=DEVICE)
+    report = c.post("/api/push/test", headers=AUTH).json()
+    assert report == {"sent": 0, "results": [{"service": "Google", "ok": False, "detail": "error 403"}]}
+    assert c.post("/api/notes", headers=AUTH,
+                  json={"kind": "moment", "title": "x"}).status_code == 201

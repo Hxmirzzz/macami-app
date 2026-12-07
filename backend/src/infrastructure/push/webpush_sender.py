@@ -38,6 +38,8 @@ def send_push(subscription: dict, payload: dict, private_key: str, session=None)
             vapid_private_key=private_key,
             vapid_claims={"sub": CONTACT},
             ttl=24 * 3600,
+            # Sin esto Android puede retener el aviso para ahorrar batería.
+            headers={"Urgency": "high"},
             timeout=10,
             requests_session=session,
         )
