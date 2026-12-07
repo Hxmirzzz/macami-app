@@ -103,3 +103,31 @@ def test_sqlite_state_roundtrip(tmp_path):
     assert repo.get("partner") == {"name": "Ana María"}
     repo.delete("partner")
     assert repo.get("partner") is None
+
+
+@pytest.mark.parametrize("raw", [
+    "https://abc.supabase.co", "https://abc.supabase.co/", " https://abc.supabase.co/rest/v1/ ",
+    '"https://abc.supabase.co/rest/v1"', "abc.supabase.co",
+])
+def test_supabase_url_is_normalized(raw):
+    from src.infrastructure.storage.supabase_stores import project_url
+    assert project_url(raw) == "https://abc.supabase.co"
+
+
+@pytest.mark.parametrize("status,code,expected", [
+    (401, "", "SUPABASE_SERVICE_KEY"),
+    (403, "42501", "permiso"),
+    (404, "PGRST205", "no encuentra la tabla"),
+    (500, "XX000", "error 500"),
+    (None, "", "SUPABASE_URL"),
+])
+def test_supabase_errors_are_explained(status, code, expected):
+    import requests
+
+    from src.infrastructure.storage.supabase_stores import explain_error
+    response = None
+    if status:
+        response = requests.Response()
+        response.status_code = status
+        response._content = ('{"code": "%s"}' % code).encode()
+    assert expected in explain_error(requests.HTTPError(response=response))

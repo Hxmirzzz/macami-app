@@ -7,6 +7,7 @@ El esquema SQL está en docs/supabase/schema.sql (RLS activado).
 import uuid
 from datetime import date, datetime
 from typing import List, Optional, Tuple
+from urllib.parse import urlparse
 
 import requests
 
@@ -19,9 +20,39 @@ _MIME = {v: k for k, v in _EXT.items()}
 _TIMEOUT = 15
 
 
+def project_url(url: str) -> str:
+    """Se queda solo con https://xxxx.supabase.co aunque se pegue con /rest/v1/."""
+    text = url.strip().strip("\"'")
+    parsed = urlparse(text if "://" in text else f"https://{text}")
+    return f"{parsed.scheme}://{parsed.netloc}"
+
+
+def explain_error(exc: requests.RequestException) -> str:
+    """Mensaje accionable, sin claves ni datos personales."""
+    response = exc.response
+    if response is None:
+        return ("No se pudo conectar con Supabase. Revisa SUPABASE_URL: "
+                "debe ser como https://xxxx.supabase.co")
+    try:
+        code = response.json().get("code") or ""
+    except (ValueError, AttributeError):
+        code = ""
+    status = response.status_code
+    if status == 401:
+        return "Supabase rechazó la clave. Revisa SUPABASE_SERVICE_KEY (la secret key)."
+    if code == "42501" or status == 403:
+        return ("Supabase negó el permiso. Usa la secret key (no la publishable) "
+                "y ejecuta schema.sql completo.")
+    if code in ("PGRST205", "42P01") or status == 404:
+        return ("Supabase no encuentra la tabla. Ejecuta schema.sql en este mismo "
+                "proyecto y revisa SUPABASE_URL.")
+    return f"Supabase respondió con un error {status} {code}".strip() + "."
+
+
 class _SupabaseBase:
     def __init__(self, url: str, service_key: str):
-        self._url = url.rstrip("/")
+        self._url = project_url(url)
+        service_key = service_key.strip().strip("\"'")
         self._session = requests.Session()
         self._session.headers.update({
             "apikey": service_key,

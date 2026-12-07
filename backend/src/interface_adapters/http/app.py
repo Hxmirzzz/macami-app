@@ -11,6 +11,7 @@ Seguridad:
 - Imágenes validadas por contenido, limitadas a 5 MB y sin metadatos EXIF.
 - Respuestas privadas con Cache-Control: no-store.
 """
+import logging
 from dataclasses import asdict
 from datetime import date, datetime
 from pathlib import Path
@@ -34,7 +35,10 @@ from src.domain.repositories.state_repository import StateRepository
 from src.domain.services.lyrics_sync_service import LyricsSyncService
 from src.domain.services.media_policy import MAX_IMAGE_BYTES
 from src.infrastructure.config.storage_config import StorageConfig
+from src.infrastructure.storage.supabase_stores import explain_error
 from src.infrastructure.security.auth import ADMIN, VIEWER, AuthService, RateLimiter
+
+logger = logging.getLogger("macami")
 
 PREVIEW_SECONDS = 30
 MAX_AUDIO_BYTES = 3 * 1024 * 1024
@@ -178,9 +182,12 @@ def create_app(
 
     @app.exception_handler(requests.RequestException)
     async def storage_unavailable(request: Request, exc: requests.RequestException):
-        return JSONResponse(
-            {"detail": "No se pudo acceder a la base de datos. Revisa que schema.sql esté aplicado."},
-            status_code=503)
+        target = urlparse(getattr(exc.request, "url", "") or "").hostname or ""
+        if target.endswith("deezer.com"):
+            return JSONResponse({"detail": "No se pudo consultar las canciones."}, status_code=502)
+        detail = explain_error(exc)
+        logger.warning("Fallo de almacenamiento en %s: %s", request.url.path, detail)
+        return JSONResponse({"detail": detail}, status_code=503)
 
     def require_user(request: Request) -> str:
         if not auth.enabled:
