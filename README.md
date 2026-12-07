@@ -61,6 +61,10 @@ Abre `http://localhost:5173` y entra con tu clave.
 | Abrir cuando | carta libre y carta con fecha (cuenta regresiva) |
 | Juegos | quiz de 5 segundos, canción del día y estadísticas |
 
+## Publicarla en internet
+
+Guía paso a paso para Supabase y Render (plan gratuito): [docs/DEPLOY.md](docs/DEPLOY.md).
+
 ## Consola (igual que antes)
 
 ```bash

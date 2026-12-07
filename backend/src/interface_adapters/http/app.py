@@ -13,12 +13,15 @@ Seguridad:
 """
 from dataclasses import asdict
 from datetime import date, datetime
+from pathlib import Path
 from typing import Callable, List, Optional
 from urllib.parse import urlparse
 
 import requests
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from src.application.use_cases.manage_notes import ManageNotesUseCase, NoteView
@@ -29,10 +32,21 @@ from src.domain.repositories.song_repository import SongRepository
 from src.domain.services.lyrics_sync_service import LyricsSyncService
 from src.domain.services.media_policy import MAX_IMAGE_BYTES
 from src.infrastructure.config.storage_config import StorageConfig
-from src.infrastructure.security.auth import ADMIN, AuthService, LoginLimiter
+from src.infrastructure.security.auth import ADMIN, AuthService, RateLimiter
 
 PREVIEW_SECONDS = 30
 MAX_AUDIO_BYTES = 3 * 1024 * 1024
+REQUESTS_PER_MINUTE = 300
+
+CONTENT_SECURITY_POLICY = "; ".join([
+    "default-src 'self'",
+    "img-src 'self' data: blob: https://*.dzcdn.net https://*.supabase.co",
+    "style-src 'self' 'unsafe-inline'",
+    "font-src 'self' data:",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "frame-ancestors 'none'",
+])
 
 
 def download_preview(url: str) -> bytes:
@@ -103,7 +117,12 @@ def create_app(
         notes_uc = ManageNotesUseCase(note_repo, media, sanitizer=sanitize_image)
 
     sync = LyricsSyncService()
-    app = FastAPI(title="Macami API", version="0.1.0")
+    production = bool(config.web_dir)
+    # En producción no se publica la documentación interactiva de la API.
+    app = FastAPI(title="Macami API", version="0.1.0",
+                  docs_url=None if production else "/docs", redoc_url=None,
+                  openapi_url=None if production else "/openapi.json")
+    traffic = RateLimiter(REQUESTS_PER_MINUTE, 60)
 
     app.add_middleware(
         CORSMiddleware,
@@ -114,7 +133,15 @@ def create_app(
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
+        client = request.client.host if request.client else "desconocido"
+        if request.url.path.startswith("/api") and request.url.path != "/api/health":
+            if traffic.blocked(client):
+                return JSONResponse({"detail": "Demasiadas peticiones"}, status_code=429)
+            traffic.record(client)
         response = await call_next(request)
+        if production:
+            response.headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY
+            response.headers["Strict-Transport-Security"] = "max-age=31536000"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
         if request.url.path.startswith(("/api/notes", "/api/media", "/api/auth")):
@@ -122,7 +149,9 @@ def create_app(
         return response
 
     auth = AuthService(config.admin_password, config.viewer_password, config.session_secret)
-    limiter = LoginLimiter()
+    limiter = RateLimiter(5, 900)
+    # Tope global: protege aunque alguien falsee su dirección de origen.
+    all_failures = RateLimiter(30, 900)
 
     def require_user(request: Request) -> str:
         if not auth.enabled:
@@ -143,11 +172,12 @@ def create_app(
         if not auth.enabled:
             raise HTTPException(503, "Falta configurar las claves de acceso en el servidor")
         client = request.client.host if request.client else "desconocido"
-        if limiter.blocked(client):
+        if limiter.blocked(client) or all_failures.blocked("todos"):
             raise HTTPException(429, "Demasiados intentos. Espera 15 minutos.")
         session = auth.login(payload.password)
         if not session:
-            limiter.fail(client)
+            limiter.record(client)
+            all_failures.record("todos")
             raise HTTPException(401, "Clave incorrecta")
         limiter.reset(client)
         return session
@@ -274,5 +304,9 @@ def create_app(
             raise HTTPException(404, "Imagen no encontrada")
         data, mime = found
         return Response(content=data, media_type=mime)
+
+    # La web compilada va al final para no tapar las rutas /api.
+    if production and Path(config.web_dir).is_dir():
+        app.mount("/", StaticFiles(directory=config.web_dir, html=True), name="web")
 
     return app

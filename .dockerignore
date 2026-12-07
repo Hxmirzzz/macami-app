@@ -1,0 +1,11 @@
+# Nada privado ni pesado entra en la imagen
+**/.env
+**/.env.*
+**/data
+**/uploads
+**/*.db
+**/node_modules
+**/dist
+**/.venv
+**/__pycache__
+.git

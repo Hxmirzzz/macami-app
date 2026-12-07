@@ -39,6 +39,21 @@ jobs:
       - run: npm ci
       - run: npm run build
 
+  docker-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t macami .
+      - name: Arrancar la imagen y comprobar web y API
+        run: |
+          docker run -d --name macami -p 8000:8000 -e MACAMI_ADMIN_PASSWORD=ci-admin-prueba -e MACAMI_VIEWER_PASSWORD=ci-viewer-prueba macami
+          for i in $(seq 1 30); do curl -fs localhost:8000/api/health && break; sleep 1; done
+          curl -fs localhost:8000/api/health
+          curl -fs localhost:8000/ | grep -q "<title>Macami</title>"
+          curl -fs localhost:8000/manifest.webmanifest > /dev/null
+          curl -fs -X POST localhost:8000/api/auth/login -H "Content-Type: application/json" -d '{"password":"ci-admin-prueba"}' > /dev/null
+          docker logs macami
+
   secret-scan:
     runs-on: ubuntu-latest
     steps:

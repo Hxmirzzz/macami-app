@@ -189,3 +189,32 @@ textarea { resize: vertical; }
 .chip-new { position: absolute; top: 14px; left: 14px; background: var(--rose-600); color: var(--white); font-size: 11px; font-weight: 700; border-radius: 999px; padding: 3px 10px; pointer-events: none; }
 .note-actions { display: flex; justify-content: flex-end; align-items: center; gap: 14px; }
 .note-actions button { min-width: 32px; }
+
+/* ---------- Modo web (pantallas anchas) ---------- */
+.install .btn { margin: 0; }
+@media (min-width: 900px) {
+  .app { margin: 0 0 0 232px; max-width: none; box-shadow: none; }
+  .app.login { margin: 0 auto; max-width: 440px; }
+  .screen { max-width: 920px; margin: 0 auto; padding: 40px 40px 120px; }
+  .dock { left: 0; top: 0; bottom: 0; translate: none; width: 232px; background: var(--white); border-right: 1px solid var(--line); gap: 0; }
+  .nav { order: -1; display: flex; flex-direction: column; height: auto; gap: 4px; padding: 28px 14px; border: 0; background: none; }
+  .nav::before { content: "Macami ♥"; font-family: var(--display); font-size: 24px; font-weight: 600; color: var(--rose-600); padding: 0 14px 22px; }
+  .nav button { flex-direction: row; justify-content: flex-start; gap: 14px; padding: 12px 16px; font-size: 14.5px; border-radius: 14px; }
+  .nav button:hover { background: var(--rose-50); }
+  .nav button.on { background: var(--rose-100); }
+  .nav i { display: none; }
+  .mini { margin: auto 12px 16px; }
+  .hero { display: grid; grid-template-columns: 1fr 1fr; align-items: center; text-align: left; padding: 24px 32px; column-gap: 24px; }
+  .hero .heart3d { grid-row: span 3; height: 260px; }
+  .hero h2 { align-self: end; font-size: 30px; }
+  .hero .btn { justify-self: start; align-self: start; }
+  .tiles { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+  .songs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 12px; }
+  .sheet-body .songs { grid-template-columns: minmax(0, 1fr); }
+  .timeline, .segmented { max-width: 640px; width: 100%; }
+  .stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .scrim { align-items: center; padding: 24px; }
+  .sheet { max-width: 520px; max-height: 88vh; border-radius: 28px; }
+  .sheet.full { height: 88vh; max-height: 88vh; border-radius: 28px; }
+  .composer .save { bottom: -24px; }
+}

@@ -1,5 +1,6 @@
 import { CalendarHeart, ChevronRight, Lock, Mail, Music, Settings2 } from "lucide-react";
 import { motion } from "motion/react";
+import { InstallCard } from "../install";
 import { Heart3D } from "../Scene";
 import { Header, Problem, useApp, useNotes, useSeen } from "../ui";
 
@@ -51,6 +52,8 @@ export function Home() {
       </section>
 
       {error && <Problem message={error} />}
+
+      <InstallCard dismissable />
 
       {isAdmin && (
       <section className="actions">

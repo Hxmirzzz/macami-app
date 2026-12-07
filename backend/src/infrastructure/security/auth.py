@@ -75,24 +75,27 @@ class AuthService:
         return _b64(hmac.new(key, payload.encode(), hashlib.sha256).digest())
 
 
-class LoginLimiter:
-    """Frena la fuerza bruta: tras N fallos por origen, espera una ventana."""
+class RateLimiter:
+    """Cuenta eventos por clave dentro de una ventana de tiempo (en memoria)."""
 
-    def __init__(self, max_failures: int = 5, window_seconds: int = 900,
+    def __init__(self, max_events: int, window_seconds: int,
                  clock: Callable[[], float] = time.monotonic):
-        self._max = max_failures
+        self._max = max_events
         self._window = window_seconds
         self._clock = clock
-        self._failures: Dict[str, List[float]] = {}
+        self._events: Dict[str, List[float]] = {}
 
     def blocked(self, key: str) -> bool:
         now = self._clock()
-        recent = [t for t in self._failures.get(key, []) if now - t < self._window]
-        self._failures[key] = recent
+        recent = [t for t in self._events.get(key, []) if now - t < self._window]
+        if recent:
+            self._events[key] = recent
+        else:
+            self._events.pop(key, None)
         return len(recent) >= self._max
 
-    def fail(self, key: str) -> None:
-        self._failures.setdefault(key, []).append(self._clock())
+    def record(self, key: str) -> None:
+        self._events.setdefault(key, []).append(self._clock())
 
     def reset(self, key: str) -> None:
-        self._failures.pop(key, None)
+        self._events.pop(key, None)

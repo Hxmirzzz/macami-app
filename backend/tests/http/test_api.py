@@ -1,3 +1,4 @@
+from dataclasses import replace
 from typing import List, Optional
 
 import pytest
@@ -222,3 +223,32 @@ def test_forged_expired_and_revoked_tokens_are_rejected():
 def test_weak_or_equal_passwords_disable_login():
     assert not AuthService("corta", VIEWER_PWD).enabled
     assert not AuthService(ADMIN_PWD, ADMIN_PWD).enabled
+
+
+def test_production_serves_web_with_security_headers(tmp_path):
+    web = tmp_path / "web"
+    web.mkdir()
+    (web / "index.html").write_text("<h1>Macami</h1>", encoding="utf-8")
+    c = make_client(tmp_path, replace(CONFIG, web_dir=str(web)))
+    home = c.get("/")
+    assert home.status_code == 200 and "Macami" in home.text
+    assert "default-src 'self'" in home.headers["content-security-policy"]
+    assert c.get("/api/health").json() == {"status": "ok"}
+    assert c.get("/docs").status_code == 404
+    assert c.get("/..%2Ft.db").status_code == 404
+
+
+def test_login_global_cap_resists_changing_origin(tmp_path):
+    uc = ManageNotesUseCase(SqliteNoteRepository(tmp_path / "t.db"),
+                            LocalMediaStorage(tmp_path / "up"))
+    app = create_app(FakeSongs(), FakeLyrics(), uc, CONFIG)
+    for i in range(30):
+        TestClient(app, client=(f"10.0.0.{i}", 1)).post("/api/auth/login", json={"password": "mala"})
+    r = TestClient(app, client=("10.9.9.9", 1)).post("/api/auth/login", json={"password": ADMIN_PWD})
+    assert r.status_code == 429
+
+
+def test_general_rate_limit(tmp_path):
+    c = make_client(tmp_path)
+    codes = [c.get("/api/songs/1").status_code for _ in range(310)]
+    assert codes[0] == 200 and codes[-1] == 429

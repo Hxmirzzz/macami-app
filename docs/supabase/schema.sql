@@ -23,3 +23,8 @@ alter table public.notes enable row level security;
 insert into storage.buckets (id, name, public)
 values ('macami-media', 'macami-media', false)
 on conflict (id) do nothing;
+
+-- Desde 2026 los proyectos nuevos requieren permisos explícitos para la API de datos.
+-- Solo se conceden al rol del backend; anon y authenticated no tienen acceso.
+grant usage on schema public to service_role;
+grant select, insert, update, delete on public.notes to service_role;
