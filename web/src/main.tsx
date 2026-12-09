@@ -8,7 +8,7 @@ import { getSession, saveSession, SESSION_EXPIRED, type Kind, type Note, type Se
 import { disableNotifications } from "./notifications";
 import { PlayerProvider, usePlayer } from "./player";
 import "./styles.css";
-import { AppContext, NoteComposer, Sheet, type Tab } from "./ui";
+import { AppContext, forgetData, NoteComposer, Sheet, type Tab } from "./ui";
 import { Cards } from "./views/Cards";
 import { Games } from "./views/Games";
 import { Home } from "./views/Home";
@@ -149,6 +149,7 @@ function Root() {
   const { stop } = usePlayer();
 
   const change = (next: Session | null) => {
+    forgetData(); // otra cuenta no debe ver lo que quedó en memoria
     saveSession(next);
     setSession(next);
     if (!next) stop();

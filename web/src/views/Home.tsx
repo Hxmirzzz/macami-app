@@ -3,7 +3,7 @@ import { motion } from "motion/react";
 import { InstallCard } from "../install";
 import { NotificationsCard } from "../notifications";
 import { Heart3D } from "../Scene";
-import { Header, Problem, useApp, useNotes, useSeen } from "../ui";
+import { Header, Loading, Problem, useApp, useNotes, useSeen } from "../ui";
 import { Dates, usePartner } from "./Partner";
 
 const greeting = () => {
@@ -15,7 +15,7 @@ export function Home() {
   const { go, compose, openSettings, isAdmin } = useApp();
   const { isNew } = useSeen();
   const { partner, loaded } = usePartner();
-  const { notes, error } = useNotes();
+  const { notes, error, loading } = useNotes();
   const dedications = notes.filter((n) => n.kind === "dedication");
   const fresh = notes.filter(isNew).length;
   const next = notes
@@ -37,9 +37,11 @@ export function Home() {
 
       <section className="hero">
         <Heart3D />
-        <h2>{dedications[0] ? dedications[0].title : "Su historia empieza aquí"}</h2>
+        <h2>{loading ? "Un momento…" : dedications[0] ? dedications[0].title : "Su historia empieza aquí"}</h2>
         <p className="muted">
-          {fresh > 0
+          {loading
+            ? "Estamos trayendo sus recuerdos."
+            : fresh > 0
             ? `Tienes ${fresh === 1 ? "algo nuevo" : `${fresh} cosas nuevas`} por ver.`
             : dedications[0]
               ? "La última dedicatoria."
@@ -47,7 +49,7 @@ export function Home() {
                 ? "La primera canción dedicada se guarda aquí."
                 : "Muy pronto habrá algo para ti."}
         </p>
-        {(dedications[0] || isAdmin) && (
+        {!loading && !error && (dedications[0] || isAdmin) && (
           <button className="btn primary" onClick={() => (dedications[0] ? go("cards") : compose("dedication"))}>
             {dedications[0] ? "Abrir las cartas" : "Dedicar una canción"}
           </button>
@@ -55,6 +57,7 @@ export function Home() {
       </section>
 
       {error && <Problem message={error} />}
+      {loading && <Loading />}
 
       {isAdmin && loaded && !partner && (
         <button className="card row" style={{ textAlign: "left" }} onClick={openSettings}>

@@ -2,7 +2,7 @@ import { motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { api, type Song } from "../api";
 import { usePlayer } from "../player";
-import { Header, Problem, useNotes } from "../ui";
+import { Header, Loading, Problem, useNotes } from "../ui";
 
 const shuffle = <T,>(list: T[]) => {
   const a = [...list];
@@ -67,7 +67,7 @@ function Quiz({ pool }: { pool: Song[] }) {
 }
 
 export function Games() {
-  const { notes, error } = useNotes();
+  const { notes, error, loading } = useNotes();
   const { play } = usePlayer();
   const [ours, setOurs] = useState<Song[]>([]);
   const [chart, setChart] = useState<Song[]>([]);
@@ -109,6 +109,7 @@ export function Games() {
     <>
       <Header eyebrow="Para jugar juntos" title="Juegos" />
       {error && <Problem message={error} />}
+      {loading && <Loading />}
       {today && (
         <div className="card row">
           {today.cover_url && <img className="cover" src={today.cover_url} alt="" />}
@@ -126,9 +127,9 @@ export function Games() {
       <h2>Nosotros en números</h2>
       <div className="stats">
         {[
-          ["Dedicatorias", count("dedication")],
-          ["Momentos", count("moment")],
-          ["Cartas", count("open_when")],
+          ["Dedicatorias", loading ? "…" : count("dedication")],
+          ["Momentos", loading ? "…" : count("moment")],
+          ["Cartas", loading ? "…" : count("open_when")],
           ["Artista #1", topArtist ?? "—"],
         ].map(([label, value]) => (
           <motion.div key={label} className="card" whileInView={{ scale: [0.8, 1.05, 1] }} viewport={{ once: true }}>

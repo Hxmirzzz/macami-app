@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import type { Note } from "../api";
 import { usePlayer } from "../player";
 import { YouTubeClip } from "../youtube";
-import { Empty, NoteActions, Photo, Problem, useApp, useNotes, useSeen, useSong } from "../ui";
+import { Empty, Loading, NoteActions, Photo, Problem, useApp, useNotes, useSeen, useSong } from "../ui";
 
 function Envelope({ note, onClose }: { note: Note; onClose: () => void }) {
   const [open, setOpen] = useState(false);
@@ -118,6 +118,7 @@ export function Dedications() {
   if (error) return <Problem message={error} />;
   return (
     <>
+      {loading && <Loading />}
       {!loading && notes.length === 0 && (
         <Empty
           icon={Mail}

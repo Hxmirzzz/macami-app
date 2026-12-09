@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import type { Note } from "../api";
 import { usePlayer } from "../player";
 import { YouTubeClip } from "../youtube";
-import { Empty, NoteActions, Photo, Problem, Sheet, useApp, useNotes, useSeen, useSong } from "../ui";
+import { Empty, Loading, NoteActions, Photo, Problem, Sheet, useApp, useNotes, useSeen, useSong } from "../ui";
 
 function countdown(ms: number) {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -78,6 +78,7 @@ export function Letters() {
   if (error) return <Problem message={error} />;
   return (
     <>
+      {loading && <Loading />}
       {!loading && notes.length === 0 && (
         <Empty
           icon={Lock}

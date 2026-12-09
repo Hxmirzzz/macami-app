@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { Note } from "../api";
 import { usePlayer } from "../player";
 import { YouTubeClip } from "../youtube";
-import { Empty, Header, NoteActions, Photo, Problem, useApp, useNotes, useSong } from "../ui";
+import { Empty, Loading, Header, NoteActions, Photo, Problem, useApp, useNotes, useSong } from "../ui";
 
 const when = (n: Note) => n.event_date ?? n.created_at.slice(0, 10);
 const nice = (iso: string) =>
@@ -69,6 +69,7 @@ export function Story() {
         }
       />
       {error && <Problem message={error} />}
+      {loading && <Loading />}
       {!loading && !error && notes.length === 0 && (
         <Empty
           icon={Images}

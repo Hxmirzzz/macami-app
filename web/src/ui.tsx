@@ -22,21 +22,28 @@ export const AppContext = createContext<{
 }>(null!);
 export const useApp = () => useContext(AppContext);
 
+// Solo en memoria (no se guarda en el celular): al cambiar de pestaña no se
+// vuelve a ver vacío mientras se actualiza.
+const memory = new Map<string, Note[]>();
+export const forgetData = () => memory.clear();
+
 export function useNotes(kind?: Kind) {
   const { version } = useApp();
-  const [notes, setNotes] = useState<Note[]>([]);
+  const key = kind ?? "all";
+  const [notes, setNotes] = useState<Note[]>(() => memory.get(key) ?? []);
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !memory.has(key));
   const reload = useCallback(() => {
     api
       .notes(kind)
       .then((n) => {
+        memory.set(key, n);
         setNotes(n);
         setError("");
       })
       .catch((e: Error) => setError(e.message))
       .finally(() => setLoading(false));
-  }, [kind]);
+  }, [kind, key]);
   useEffect(reload, [reload, version]);
   return { notes, error, loading, reload };
 }
@@ -73,6 +80,24 @@ export function useSong(id: string | null) {
     };
   }, [id]);
   return song;
+}
+
+/** Siluetas mientras llegan los datos; avisa si el servidor está despertando. */
+export function Loading() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setSlow(true), 4000);
+    return () => clearTimeout(t);
+  }, []);
+  return (
+    <div className="stack" role="status" aria-label="Cargando">
+      {slow && <p className="muted wake">Despertando… la primera vez puede tardar un minuto 💗</p>}
+      <div className="tiles">
+        <span className="skeleton" />
+        <span className="skeleton" />
+      </div>
+    </div>
+  );
 }
 
 export function Header({ eyebrow, title, action }: { eyebrow: string; title: string; action?: ReactNode }) {
