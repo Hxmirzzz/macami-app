@@ -553,3 +553,27 @@ def test_push_test_reports_the_service_error(tmp_path):
     assert report == {"sent": 0, "results": [{"service": "Google", "ok": False, "detail": "error 403"}]}
     assert c.post("/api/notes", headers=AUTH,
                   json={"kind": "moment", "title": "x"}).status_code == 201
+
+
+def test_keepalive_touches_storage_without_exposing_anything(tmp_path):
+    class Counting(MemoryState):
+        reads = 0
+
+        def get(self, key):
+            Counting.reads += 1
+            return super().get(key)
+
+    uc = ManageNotesUseCase(SqliteNoteRepository(tmp_path / "t.db"),
+                            LocalMediaStorage(tmp_path / "up"))
+    c = TestClient(create_app(FakeSongs(), FakeLyrics(), uc, CONFIG, state=Counting()))
+    r = c.get("/api/keepalive")
+    assert r.status_code == 200 and r.json() == {"ok": True}
+    assert Counting.reads == 1
+
+    class Broken(MemoryState):
+        def get(self, key):
+            raise RuntimeError("secreto interno")
+
+    c = TestClient(create_app(FakeSongs(), FakeLyrics(), uc, CONFIG, state=Broken()))
+    r = c.get("/api/keepalive")
+    assert r.status_code == 503 and "secreto" not in r.text

@@ -375,6 +375,17 @@ def create_app(
     def health():
         return {"status": "ok"}
 
+    @app.get("/api/keepalive")
+    def keepalive():
+        """Para un visitador externo: despierta el servidor y cuenta como actividad
+        en la base de datos (el plan gratuito de Supabase pausa los proyectos sin uso)."""
+        try:
+            state.get("keepalive")
+        except Exception:
+            logger.warning("keepalive: no se pudo consultar la base de datos")
+            raise HTTPException(503, "No disponible")
+        return {"ok": True}
+
     @app.get("/api/songs/search")
     def search_songs(q: str = Query(min_length=1, max_length=100),
                      limit: int = Query(10, ge=1, le=25)):

@@ -63,6 +63,16 @@ No hay que configurar nada: las claves se generan solas la primera vez.
 En iPhone requiere iOS 16.4 o superior y la app agregada a la pantalla de inicio.
 Los avisos no muestran el contenido de las cartas.
 
+## Mantenerla despierta (opcional, gratis)
+
+1. Crea una cuenta en [cron-job.org](https://cron-job.org).
+2. **Create cronjob** con la dirección `https://TU-APP.onrender.com/api/keepalive`.
+3. Ejecútalo **cada 10 minutos**.
+
+Así Render no apaga la app (tras 15 minutos sin visitas) y Supabase no se pausa por
+falta de actividad. Un servicio gratuito de Render usa unas 744 de sus 750 horas
+mensuales si está encendido todo el mes.
+
 ## Límites del plan gratuito (revísalos, pueden cambiar)
 
 - Render apaga el servicio tras 15 minutos sin visitas. La primera apertura tarda cerca de un minuto.
