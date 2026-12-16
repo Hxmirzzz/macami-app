@@ -1,5 +1,5 @@
 # Core dependencies
-requests>=2.31.0
+requests>=2.34.2
 
 # Audio playback (solo CLI; el servidor HTTP no lo necesita)
 pygame>=2.5.0

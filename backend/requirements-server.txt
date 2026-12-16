@@ -1,5 +1,5 @@
 # Solo lo necesario para el servidor web (sin pygame ni herramientas de desarrollo)
-requests>=2.31.0
+requests>=2.34.2
 fastapi>=0.110.0
 uvicorn>=0.29.0
 pillow>=10.0.0
