@@ -41,6 +41,8 @@ export type Registration = Partner & { token: string; password: string };
 
 const SESSION_KEY = "macami_session";
 export const SESSION_EXPIRED = "macami:expired";
+// Cubre un reinicio del servidor (unos 30 segundos en total).
+const RETRY_WAITS_MS = [1000, 2000, 4000, 8000, 15000];
 
 export function getSession(): Session | null {
   try {
@@ -55,12 +57,16 @@ export const saveSession = (s: Session | null) =>
 async function request(path: string, init: RequestInit = {}, auth = false): Promise<Response> {
   const headers = new Headers(init.headers);
   if (auth) headers.set("Authorization", `Bearer ${getSession()?.token ?? ""}`);
-  let res: Response;
-  try {
-    res = await fetch(`/api${path}`, { ...init, headers });
-  } catch {
-    throw new Error("No hay conexión. Inténtalo en un momento.");
+  // Solo las lecturas se reintentan: repetir un envío podría duplicarlo.
+  const waits = init.method && init.method !== "GET" ? [] : RETRY_WAITS_MS;
+  let res: Response | null = null;
+  for (let attempt = 0; ; attempt++) {
+    res = await fetch(`/api${path}`, { ...init, headers }).catch(() => null);
+    const down = !res || [502, 503, 504].includes(res.status);
+    if (!down || attempt >= waits.length) break;
+    await new Promise((resolve) => setTimeout(resolve, waits[attempt]));
   }
+  if (!res) throw new Error("No hay conexión. Inténtalo en un momento.");
   if (!res.ok) {
     if (res.status === 401 && auth) window.dispatchEvent(new Event(SESSION_EXPIRED));
     const data = await res.json().catch(() => null);

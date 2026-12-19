@@ -1,8 +1,32 @@
 // Solo guarda la "carcasa" de la app. Nunca guarda /api: cartas y fotos no
 // quedan en la caché del navegador.
-const CACHE = "macami-shell-v1";
+const CACHE = "macami-shell-v2";
+const SHELL = "/";
+const SLOW_MS = 4000;
+// Sin esto, un "Vary: Origin" del servidor impide encontrar los archivos guardados.
+const lookup = (key) => caches.match(key, { ignoreVary: true });
 
-self.addEventListener("install", () => self.skipWaiting());
+// Las páginas de error o de "despertando" del hosting no traen nuestra CSP:
+// así no se guardan ni se muestran en lugar de la app.
+const isOurs = (response) => response.ok && response.headers.has("content-security-policy");
+
+const put = async (key, response) => (await caches.open(CACHE)).put(key, response);
+
+// Guarda la carcasa y sus archivos desde la instalación, para que la app abra
+// aunque el servidor esté caído en la siguiente visita.
+async function precache() {
+  const page = await fetch(SHELL, { cache: "no-cache" });
+  if (!isOurs(page)) return;
+  const html = await page.clone().text();
+  await put(SHELL, page);
+  const assets = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]);
+  await (await caches.open(CACHE)).addAll(assets);
+}
+
+self.addEventListener("install", (event) => {
+  self.skipWaiting();
+  event.waitUntil(precache().catch(() => {}));
+});
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
@@ -12,21 +36,46 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+// Abrir la app: si el servidor falla (502, sin red) o tarda, se muestra la copia
+// guardada y la propia app reintenta los datos.
+function openPage(event) {
+  const network = fetch(event.request).then(async (response) => {
+    if (isOurs(response)) await put(SHELL, response.clone());
+    return response;
+  });
+  event.waitUntil(network.catch(() => {}));
+  return lookup(SHELL).then((cached) => {
+    if (!cached) return network;
+    const slow = new Promise((resolve) => setTimeout(resolve, SLOW_MS, cached));
+    const fresh = network.then(
+      (response) => (isOurs(response) ? response : cached),
+      () => cached,
+    );
+    return Promise.race([fresh, slow]);
+  });
+}
+
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== location.origin || url.pathname.startsWith("/api")) return;
+  if (request.mode === "navigate") {
+    event.respondWith(openPage(event));
+    return;
+  }
   const save = (response) => {
-    if (response.ok) {
-      const copy = response.clone();
-      caches.open(CACHE).then((c) => c.put(request, copy));
-    }
+    if (isOurs(response)) void put(request, response.clone());
     return response;
   };
   if (url.pathname.startsWith("/assets/")) {
-    event.respondWith(caches.match(request).then((hit) => hit || fetch(request).then(save)));
+    event.respondWith(lookup(request).then((hit) => hit || fetch(request).then(save)));
   } else {
-    event.respondWith(fetch(request).then(save).catch(() => caches.match(request)));
+    event.respondWith(
+      fetch(request).then(
+        (response) => (response.ok ? save(response) : lookup(request).then((hit) => hit || response)),
+        () => lookup(request),
+      ),
+    );
   }
 });
 
